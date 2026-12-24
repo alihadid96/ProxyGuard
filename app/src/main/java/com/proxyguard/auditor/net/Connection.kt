@@ -84,7 +84,8 @@ class ConnectionReader @Inject constructor(@ApplicationContext context: Context)
             )
         }
 
-        val proxy = lp.httpProxy
+        // The second one is a device-wide proxy, such as one set by an administrator.
+        val proxy = lp.httpProxy ?: cm.defaultProxy
         val script = proxy != null && proxy.pacFileUrl != null && proxy.pacFileUrl != Uri.EMPTY
         val hasProxy = proxy != null && !proxy.host.isNullOrBlank() && proxy.port > 0
         val kind = when {

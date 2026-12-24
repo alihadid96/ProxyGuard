@@ -70,6 +70,11 @@ jobs:
         with: { distribution: temurin, java-version: "17" }
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: "8.14.3" }
+      - name: Start a real Squid proxy for the end-to-end test
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q squid && (sudo systemctl stop squid || true)
+          printf 'http_port 3128\nhttp_access allow all\ncache deny all\npid_filename none\ncache_log /tmp/squid.log\naccess_log none\n' > /tmp/lab.conf
+          sudo squid -f /tmp/lab.conf
       - name: Enable hardware acceleration
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -79,4 +84,10 @@ jobs:
           api-level: 34
           arch: x86_64
           target: google_apis
-          script: gradle :app:connectedDebugAndroidTest --no-daemon --stacktrace
+          script: |
+            gradle :app:connectedDebugAndroidTest --no-daemon --stacktrace
+            gradle :app:assembleRelease --no-daemon
+            python3 tools/e2e.py app/build/outputs/apk/release/app-release.apk shots
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: screens, path: shots, if-no-files-found: ignore }
