@@ -1,52 +1,101 @@
 name: Build and test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
 permissions:
-  contents: write
+  contents: read
+
 jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with: { distribution: temurin, java-version: "17" }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: "8.14.3" }
+
+      - name: Install Squid for the proxy tests
+        run: sudo apt-get update -q && sudo apt-get install -y -q squid && (sudo systemctl stop squid || true)
+
+      - name: Test the audit engine
+        run: gradle :core:test --no-daemon --stacktrace
+
+      # Needs repository secrets KEYSTORE_BASE64, KEYSTORE_PASSWORD, KEY_ALIAS and KEY_PASSWORD.
+      # Without them the APK gets a throwaway key and cannot update an earlier install.
+      - name: Prepare signing key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
+            echo "SIGNING_STORE_FILE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+          else
+            echo "::warning::No signing key in GitHub Secrets. This APK is signed with a throwaway key."
+          fi
+
+      - name: Build APK
+        env:
+          SIGNING_STORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          SIGNING_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          SIGNING_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          gradle :app:assembleRelease --no-daemon --stacktrace
+          mv app/build/outputs/apk/release/app-release.apk ProxyGuard-1.0.1.apk
+          sha256sum ProxyGuard-1.0.1.apk | tee ProxyGuard-1.0.1.apk.sha256
+
+      - uses: actions/upload-artifact@v4
+        with: { name: ProxyGuard-1.0.1, path: "ProxyGuard-1.0.1.apk*" }
+
   emulator:
     runs-on: ubuntu-latest
     timeout-minutes: 45
-    permissions:
-      contents: read
     steps:
-    - uses: actions/checkout@v5
-    - uses: actions/setup-java@v5
-      with:
-        distribution: temurin
-        java-version: '17'
-    - uses: gradle/actions/setup-gradle@v4
-      with:
-        gradle-version: 8.14.3
-    - name: Enable hardware acceleration
-      run: 'echo ''KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"''
-        | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with: { distribution: temurin, java-version: "17" }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: "8.14.3" }
+      - name: Start a real Squid proxy for the end-to-end test
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q squid && (sudo systemctl stop squid || true)
+          printf 'http_port 3128\nhttp_access allow all\ncache deny all\npid_filename none\ncache_log /tmp/squid.log\naccess_log none\n' > /tmp/lab.conf
+          sudo squid -f /tmp/lab.conf
+      - name: Enable hardware acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          profile: pixel_6
+          script: |
+            gradle :app:connectedDebugAndroidTest --no-daemon --stacktrace || { adb logcat -d -b crash | grep -v CRASHPAD | grep -vE 'F crashpad' | tail -60; exit 1; }
+            gradle :app:assembleRelease --no-daemon
+            python3 tools/e2e.py app/build/outputs/apk/release/app-release.apk shots
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: screens, path: shots, if-no-files-found: ignore }
 
-        sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
-
-        '
-    - uses: reactivecircus/android-emulator-runner@v2
-      with:
-        api-level: 34
-        arch: x86_64
-        target: google_apis
-        profile: pixel_6
-        script: 'gradle :app:installDebug :app:installDebugAndroidTest --no-daemon
-          -q
-
-          bash tools/loop.sh
-
-          '
-    strategy:
-      fail-fast: false
-      matrix:
-        n:
-        - 1
-        - 2
-        - 3
-        - 4
-    name: emulator-${{ matrix.n }}
-'on':
-  push:
-    branches:
-    - main
-  pull_request: null
-  workflow_dispatch: null
+  # Nothing is released unless the engine tests and the emulator test both pass.
+  release:
+    needs: [build, emulator]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions: { contents: write }
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: ProxyGuard-1.0.1 }
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.1-build${{ github.run_number }}
+          name: ProxyGuard Auditor 1.0.1 (build ${{ github.run_number }})
+          body: One APK for every phone with Android 8.0 or later.
+          files: ProxyGuard-1.0.1.apk*
