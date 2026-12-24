@@ -1,0 +1,8 @@
+{
+  "version": "1.0.0",
+  "weights": { "ENCRYPTION": 30, "AUTHENTICATION": 20, "LEAKS": 25, "INTEGRITY": 10, "PRIVACY": 10, "EXPOSURE": 5 },
+  "statusValue": { "PASS": 1.0, "WARNING": 0.5, "FAIL": 0.0 },
+  "severityWeight": { "CRITICAL": 4, "HIGH": 3, "MEDIUM": 2, "LOW": 1 },
+  "caps": { "NO_ENCRYPTION": 40, "CREDENTIALS_READABLE": 35, "OPEN_PROXY": 30, "TLS_INTERCEPTION": 20, "REAL_IP_OR_DNS_LEAK": 50 },
+  "grades": { "EXCELLENT": 90, "GOOD": 75, "WEAK": 50, "POOR": 25, "DANGEROUS": 0 }
+}
