@@ -9,8 +9,6 @@ jobs:
       contents: read
     steps:
     - uses: actions/checkout@v5
-    - if: matrix.code == 'old'
-      run: git fetch -q --depth 1 origin main && git checkout FETCH_HEAD -- app/src/main/java/com/proxyguard/auditor/net/AndroidPlatform.kt
     - uses: actions/setup-java@v5
       with:
         distribution: temurin
@@ -40,10 +38,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        code:
-        - old
-        - new
-    name: emulator-${{ matrix.code }}-${{ matrix.n }}
+        n:
+        - 1
+        - 2
+        - 3
+        - 4
+    name: emulator-${{ matrix.n }}
 'on':
   push:
     branches:

@@ -25,7 +25,12 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonPrimitive
 
-class AndroidPlatform(private val context: Context, live: Live) : Platform {
+class AndroidPlatform(
+    private val context: Context,
+    live: Live,
+    /** Lets a test break the page on purpose. */
+    private val onPage: (WebView) -> Unit = {},
+) : Platform {
     override val snapshot = live.snapshot
     override val active: NetPath = AndroidPath(null)
     override val underlying: NetPath? = live.underlying?.let(::AndroidPath)
@@ -47,6 +52,7 @@ class AndroidPlatform(private val context: Context, live: Live) : Platform {
             web.settings.allowContentAccess = false
             val host = stunHost.filter { it.isLetterOrDigit() || it in ".-" }
             web.loadDataWithBaseURL("https://webrtc-test.invalid/", page("stun:$host:$stunPort"), "text/html", "utf-8", null)
+            onPage(web)
             var last: List<IceCandidate>? = null
             repeat(20) {
                 delay(400)
