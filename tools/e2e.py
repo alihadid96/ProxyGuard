@@ -41,8 +41,9 @@ def tap(text, wait=20):
 
 
 def swipe(n=1):
+    w, h = map(int, re.findall(r"(\d+)x(\d+)", adb("shell", "wm", "size"))[-1])
     for _ in range(n):
-        adb("shell", "input", "swipe", "500", "1500", "500", "600", "400")
+        adb("shell", "input", "swipe", str(w // 2), str(int(h * .7)), str(w // 2), str(int(h * .3)), "500")
         time.sleep(1)
 
 
