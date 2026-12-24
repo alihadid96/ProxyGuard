@@ -43,7 +43,7 @@ jobs:
         code:
         - old
         - new
-    name: emulator-${{ matrix.code }}
+    name: emulator-${{ matrix.code }}-${{ matrix.n }}
 'on':
   push:
     branches:
