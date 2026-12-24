@@ -302,7 +302,7 @@ private val anon = Check(Ids.AUTH_ANON, Category.AUTHENTICATION, Severity.CRITIC
     when {
         r.status == 407 || r.status == 403 -> pass("required", e)
         r.status !in 200..399 -> nt("no_answer", e)
-        addr != null && Ip.isPrivate(addr) -> warn("open_local", e)
+        addr != null && Ip.isPrivate(addr) -> warn("open_local", e, sev = Severity.MEDIUM)
         else -> fail("open", e, cap = Cap.OPEN_PROXY)
     }
 }

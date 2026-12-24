@@ -88,7 +88,7 @@ private fun transport(t: String) = when (t) {
 private fun kindName(k: ConnectionKind) = if (k == ConnectionKind.WIFI_PROXY) tr("Wi-Fi proxy", "بروكسي Wi-Fi") else "VPN"
 
 @Composable
-private fun time(at: Long) = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT, if (LocalLang.current == Lang.AR) Locale("ar") else Locale.ENGLISH).format(Date(at))
+private fun time(at: Long) = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT, if (LocalLang.current == Lang.AR) Locale.forLanguageTag("ar-u-nu-latn") else Locale.ENGLISH).format(Date(at))
 
 @Composable
 private fun Fact(name: String, value: String) {

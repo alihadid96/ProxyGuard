@@ -12,7 +12,7 @@ It never asks for a login or a config. Android 8.0 or later, no root, Arabic and
 
 ## Build
 Push to `main`. GitHub Actions tests the engine, builds the APK and publishes it under Releases.
-The app has no native code, so one APK fits every phone and 16 KB page size is not a concern.
+One APK fits every phone. Its only native library comes with AndroidX and supports 16 KB pages.
 
 ### Signing key
 Create it once on your computer and keep a backup. Without it, updates will not install over older versions.
@@ -28,8 +28,10 @@ Never commit the `.jks` file.
 - `app`: Android. Reads the connection, runs WebRTC in a WebView, and holds the screens, history and export.
 - `docs/THREAT-MODEL.md`: risks, what is sent, and what cannot be known.
 
+GitHub also installs the release APK on an emulator and runs a full test through a real Squid proxy (`tools/e2e.py`).
+
 ## Test on a real phone
-An emulator has no VPN, so check these by hand:
+The automatic tests do not cover a real VPN, so check these by hand:
 1. No VPN: the app asks you to connect. Tap "Record my normal address".
 2. A full-tunnel VPN: IPv4 and DNS pass.
 3. WireGuard with `AllowedIPs = 0.0.0.0/0` on a network that has IPv6: check IPv6 against a site such as test-ipv6.com.
