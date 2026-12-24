@@ -20,6 +20,7 @@ import java.io.File
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -46,6 +47,13 @@ class SmokeTest {
         val live = ConnectionReader(context).read()
         assertEquals(ConnectionKind.NONE, live.snapshot.kind)
         assertNotNull("WebRTC page did not run", runBlocking { AndroidPlatform(context, live).webRtc("stun.cloudflare.com", 3478) })
+    }
+
+    @Test fun appSurvivesABrowserCrash() {
+        val live = ConnectionReader(context).read()
+        // chrome://crash is Android's own way to test this. An unhandled one closes the whole app.
+        val r = runBlocking { AndroidPlatform(context, live) { it.loadUrl("chrome://crash") }.webRtc("stun.cloudflare.com", 3478) }
+        assertNull("a crashed page must count as not tested", r)
     }
 
     @Test fun everyReportFormatIsWritten() {

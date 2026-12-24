@@ -2,7 +2,9 @@ package com.proxyguard.auditor.net
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebView
+import android.webkit.WebViewClient
 import com.proxyguard.core.IceCandidate
 import com.proxyguard.core.NetPath
 import com.proxyguard.core.PhoneIssue
@@ -12,16 +14,23 @@ import java.security.KeyStore
 import javax.net.ssl.TrustManagerFactory
 import javax.net.ssl.X509TrustManager
 import kotlin.coroutines.resume
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonPrimitive
 
-class AndroidPlatform(private val context: Context, live: Live) : Platform {
+class AndroidPlatform(
+    private val context: Context,
+    live: Live,
+    /** Lets a test break the page on purpose. */
+    private val onPage: (WebView) -> Unit = {},
+) : Platform {
     override val snapshot = live.snapshot
     override val active: NetPath = AndroidPath(null)
     override val underlying: NetPath? = live.underlying?.let(::AndroidPath)
@@ -32,26 +41,39 @@ class AndroidPlatform(private val context: Context, live: Live) : Platform {
     @SuppressLint("SetJavaScriptEnabled") // Runs only the fixed page below; no outside page is loaded.
     override suspend fun webRtc(stunHost: String, stunPort: Int): List<IceCandidate>? = withContext(Dispatchers.Main) {
         val web = try { WebView(context) } catch (_: RuntimeException) { return@withContext null }
+        val gone = CompletableDeferred<Unit>()
+        // If the browser's helper process dies and nobody handles it, Android closes the whole app.
+        web.webViewClient = object : WebViewClient() {
+            override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean { gone.complete(Unit); return true }
+        }
         try {
             web.settings.javaScriptEnabled = true
             web.settings.allowFileAccess = false
             web.settings.allowContentAccess = false
             val host = stunHost.filter { it.isLetterOrDigit() || it in ".-" }
             web.loadDataWithBaseURL("https://webrtc-test.invalid/", page("stun:$host:$stunPort"), "text/html", "utf-8", null)
+            onPage(web)
             var last: List<IceCandidate>? = null
             repeat(20) {
                 delay(400)
+                if (gone.isCompleted) return@withContext null
                 val (done, found) = read(web) ?: return@repeat
                 last = found
                 if (done) return@withContext found
             }
             last
-        } finally { web.destroy() }
+        } finally {
+            if (!gone.isCompleted) web.evaluateJavascript("window.pc && pc.close()", null)
+            web.destroy()
+        }
     }
 
     private suspend fun read(web: WebView): Pair<Boolean, List<IceCandidate>>? {
-        val raw = suspendCancellableCoroutine<String?> { c ->
-            web.evaluateJavascript("window.report ? window.report() : null") { if (c.isActive) c.resume(it) }
+        val raw = withTimeoutOrNull(2000) {
+            // A dead page never answers, so do not wait for it forever.
+            suspendCancellableCoroutine<String?> { c ->
+                web.evaluateJavascript("window.report ? window.report() : null") { if (c.isActive) c.resume(it) }
+            }
         } ?: return null
         return runCatching {
             val el = Json.parseToJsonElement(raw)
