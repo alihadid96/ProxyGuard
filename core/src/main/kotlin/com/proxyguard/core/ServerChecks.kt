@@ -93,7 +93,7 @@ internal suspend fun Check.vpnAnonymous(c: AuditContext): CheckResult {
     val (door, kind) = attempt {
         c.io { val a = Ip.parse(s.host) ?: path.resolve(s.host).first(); ProxyProbe.ask(path, c.bag, a, s.port, 4000) }
     }.getOrNull() ?: return nt("server_silent")
-    val e = arrayOf("Server answered as" ev kind.ifEmpty { "something else" }, "Tested from" ev if (out) "outside the VPN" else "inside the VPN")
+    val e = arrayOf("Server answered as" ev kind.ifEmpty { "something else" }, "Tested from" ev if (out) "outside the tunnel" else "inside the tunnel")
     return when (door) {
         Door.OPEN -> if (out) fail("open", *e, cap = Cap.OPEN_PROXY) else warn("open_inside", *e)
         Door.LOGIN -> pass("required", *e)
@@ -143,7 +143,7 @@ internal val serverPorts = Check(Ids.EXP_SERVER, Category.EXPOSURE, Severity.MED
     val (path, out) = c.outside()
     val a = Ip.parse(host) ?: attempt { c.io { path.resolve(host).first() } }.getOrNull() ?: return@Check nt("no_answer")
     suspend fun opens(p: Int) = attempt { c.io { c.bag.add(path.connect(a, p, 1500)).let { s -> c.bag.remove(s); s.close() } } }.isSuccess
-    val from = "Tested from" ev if (out) "outside the VPN" else "inside the VPN"
+    val from = "Tested from" ev if (out) "outside the tunnel" else "inside the tunnel"
     // Some VPN apps answer every connection themselves. A port nobody uses gives that away.
     if (opens(49_151)) return@Check nt("tunnel_answers", from)
     val found = (riskyPorts + notedPorts).filterKeys { opens(it) }

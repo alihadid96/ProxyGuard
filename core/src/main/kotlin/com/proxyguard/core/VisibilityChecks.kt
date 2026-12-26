@@ -106,7 +106,7 @@ private val http3 = Check(Ids.VIS_QUIC, V, Severity.LOW) { c ->
 }
 
 private val packetSize = Check(Ids.VIS_MTU, V, Severity.LOW, needsInternet = false) { c ->
-    if (!c.isVpn) return@Check na()
+    if (!c.testsVpn) return@Check na()
     val m = c.snap.mtu
     if (m <= 0) return@Check nt("no_answer")
     if (m < 1500) warn("tunnel", "Largest packet" ev "$m bytes, normal is 1500") else pass("ordinary", "Largest packet" ev "$m bytes")

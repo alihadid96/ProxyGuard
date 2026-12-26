@@ -53,6 +53,8 @@ data class AuditOptions(
     val mayProbeProxy: Boolean = false,
     val endpoints: Endpoints = Endpoints(),
     val server: ServerInfo? = null,
+    /** What the user is connected with. A Wi-Fi proxy is always tested as a proxy. */
+    val mode: TestMode = TestMode.VPN,
     val language: String = java.util.Locale.getDefault().language,
     val timeZone: String = java.util.TimeZone.getDefault().id,
 )
@@ -78,6 +80,8 @@ class AuditContext(val platform: Platform, val options: AuditOptions, private va
     val ep get() = options.endpoints
     val isProxy get() = snap.kind == ConnectionKind.WIFI_PROXY
     val isVpn get() = snap.kind == ConnectionKind.VPN
+    val mode = if (isProxy) TestMode.PROXY else options.mode
+    val testsVpn get() = isVpn && mode == TestMode.VPN
     val bag = SocketBag()
     val proxy = if (isProxy) ProxyAddress(checkNotNull(snap.proxyHost), snap.proxyPort) else null
 
@@ -237,7 +241,8 @@ class Auditor(private val checks: List<SecurityCheck> = allChecks) {
                     // The class name is enough to diagnose. Messages can carry server text.
                     check.result(Status.NOT_TESTED, "no_answer", listOf(Evidence("Result", e.javaClass.simpleName)))
                 }
-                send(AuditEvent.Finished(r.copy(evidence = r.evidence.map { Evidence(it.label, Redactor.clean(it.value)) })))
+                val code = "${r.code}_proxy".takeIf { c.mode == TestMode.PROXY && Texts.has(r.checkId, it) } ?: r.code
+                send(AuditEvent.Finished(r.copy(code = code, evidence = r.evidence.map { Evidence(it.label, Redactor.clean(it.value)) })))
             }
         } finally { c.bag.close() }
     }

@@ -9,8 +9,8 @@ import org.junit.Test
 
 class ServerTest {
     private val vpn = Snapshot(ConnectionKind.VPN, "Wi-Fi", "tun0", listOf("10.8.0.1"), true, true, listOf("192.168.1.1"), listOf("192.168.1.20"), mtu = 1420)
-    private fun run(net: FakeNet, server: ServerInfo? = null, may: Boolean = false, under: NetPath? = FakeNet(null, null, blocked = true), lang: String = "en", zone: String = "Europe/Berlin", snap: Snapshot = vpn) = runBlocking {
-        Auditor().run(FakePlatform(snap, net, under), AuditOptions(mayProbeProxy = may, server = server, language = lang, timeZone = zone), Baseline(REAL, null))
+    private fun run(net: FakeNet, server: ServerInfo? = null, may: Boolean = false, under: NetPath? = FakeNet(null, null, blocked = true), lang: String = "en", zone: String = "Europe/Berlin", snap: Snapshot = vpn, mode: TestMode = server?.type?.mode ?: TestMode.VPN) = runBlocking {
+        Auditor().run(FakePlatform(snap, net, under), AuditOptions(mayProbeProxy = may, server = server, language = lang, timeZone = zone, mode = mode), Baseline(REAL, null))
             .filterIsInstance<AuditEvent.Finished>().toList().map { it.result }
     }.associateBy { it.checkId }
     private fun Map<String, CheckResult>.code(id: String) = getValue(id).let { "${it.status}:${it.code}" }
@@ -100,5 +100,31 @@ class ServerTest {
     @Test fun `a slow site behind a fast first hop looks like a proxy`() {
         val slow = Server(TestCert.good.server) { q, s -> Thread.sleep(120); Server.send(s, "200 OK", "ip=$EXIT\nloc=DE\n") }
         assertEquals("WARNING:gap", run(FakeNet(FakeWeb(EXIT), slow)).code(Ids.VIS_LATENCY))
+    }
+
+    @Test fun `a proxy app is not judged like a VPN`() {
+        val split = vpn.copy(hasIpv4Default = false, dnsServers = emptyList())
+        val home = FakeNet(FakeWeb(REAL), FakeWeb(REAL, TestCert.good), resolver = "198.51.100.53")
+        val v = run(web(), snap = split, under = home); val p = run(web(), snap = split, under = home, mode = TestMode.PROXY)
+        assertEquals("WARNING:split", v.code(Ids.LEAK_ROUTES)); assertEquals("FAIL:possible", v.code(Ids.LEAK_BYPASS)); assertEquals("WARNING:tunnel", v.code(Ids.VIS_MTU))
+        for (id in listOf(Ids.LEAK_ROUTES, Ids.LEAK_DNS_CONFIG, Ids.LEAK_BYPASS, Ids.LEAK_DROP, Ids.VIS_MTU)) assertEquals(id, Status.NOT_APPLICABLE, p.getValue(id).status)
+        assertEquals("PASS:hidden", p.code(Ids.LEAK_V4)); assertEquals("PASS:vpn_proxy", p.code(Ids.LEAK_DNS)); assertEquals("PASS:none", p.code(Ids.EXP_LOCAL))
+        assertEquals("NOT_TESTED:choose_type_proxy", p.code(Ids.ENC_LINK))
+    }
+
+    @Test fun `a real address showing through a proxy app is still a leak`() {
+        val r = run(web(REAL), mode = TestMode.PROXY)
+        assertEquals("FAIL:exposed_proxy", r.code(Ids.LEAK_V4)); assertTrue(score(r).value!! <= 50)
+    }
+
+    @Test fun `each type belongs to one test`() {
+        assertEquals(setOf(ServerType.WIREGUARD, ServerType.OPENVPN, ServerType.IKEV2, ServerType.L2TP, ServerType.PPTP), ServerType.entries.filter { it.mode == TestMode.VPN }.toSet())
+    }
+
+    @Test fun `proxy wording never talks about a VPN`() {
+        for (l in Lang.entries) for (c in allChecks.filter { it.id !in setOf(Ids.LEAK_ROUTES, Ids.LEAK_DNS_CONFIG, Ids.LEAK_DROP, Ids.LEAK_BYPASS) }) for (code in listOf("exposed", "hidden", "same", "vpn", "third_party", "choose_type", "no_baseline").map { it + "_proxy" }) if (Texts.has(c.id, code)) {
+            val f = Texts.find(c.id, code, l)!!
+            assertTrue("${c.id}.$code $l", "VPN" !in f.title + f.meaning + f.fix)
+        }
     }
 }

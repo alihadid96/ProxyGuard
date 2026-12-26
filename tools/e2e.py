@@ -79,7 +79,7 @@ try:
     # 10.0.2.2 is the computer the emulator runs on, where Squid listens.
     adb("shell", "settings", "put", "global", "http_proxy", "10.0.2.2:3128"); time.sleep(3)
     start(); find("Your proxy is connected"); shot("2-home")
-    tap("Test my connection"); shot("3-review")
+    tap("Test my proxy"); shot("3-review")
     swipe(2); tap("I own this proxy"); shot("4-review-end")
     tap("Start the test"); time.sleep(3); shot("5-running")
     find("How this was calculated", 300); shot("6-results")
@@ -100,8 +100,9 @@ print(adb("install", "-r", "-t", helper))
 adb("shell", "appops", "set", TEST, "ACTIVATE_VPN", "allow")
 adb("shell", "am", "start", "-W", "-n", f"{TEST}/{PKG}.TestVpnActivity"); time.sleep(5)
 start(); tap("الإعدادات"); tap("English"); tap("Test")
+find("What are you connected with?"); shot("19-choose"); tap("WireGuard, OpenVPN, IKEv2")
 find("Your VPN is connected"); shot("20-vpn-home")
-tap("Test my connection"); shot("21-vpn-review"); swipe(1)
+tap("Test my VPN"); shot("21-vpn-review"); swipe(1)
 tap("Choose the type"); shot("22-vpn-types"); tap("WireGuard"); shot("23-vpn-chosen")
 tap("Start the test"); find("How this was calculated", 300); shot("24-vpn-results")
 swipe(2); shot("25-vpn-findings"); swipe(3); shot("26-vpn-websites")
@@ -109,6 +110,16 @@ start(); tap("Last test"); find("How this was calculated"); seen = read_all(); p
 expect(seen, "Any app on this phone can use your proxy", "Others on your Wi-Fi can use your proxy", "Only part of your traffic uses the VPN",
        "Apps can go around the VPN", "This connection type encrypts your traffic", "The login uses keys", "The encryption is modern",
        "What websites see", "Packets are smaller than usual")
+# The same connection tested as a proxy app: VPN-only faults must be gone, real ones must stay.
+start(); tap("v2rayNG and similar"); find("Your proxy is connected"); shot("30-proxy-home")
+tap("Test my proxy"); shot("31-proxy-review"); swipe(1); tap("Choose the type"); shot("32-proxy-types"); tap("VLESS + REALITY")
+tap("Start the test"); find("How this was calculated", 300); shot("33-proxy-results"); swipe(1); shot("34-proxy-more")
+start(); tap("Last test"); find("How this was calculated"); seen = read_all(); print("PROXYAPP", seen)
+expect(seen, "Any app on this phone can use your proxy", "The login is protected", "This connection type encrypts your traffic", "A proxy carries only what is sent to it", "What websites see")
+wrong = [t for t in seen if t in ("Apps can go around the VPN", "Only part of your traffic uses the VPN", "When the VPN drops", "Packets are smaller than usual", "The VPN sets its own DNS server")]
+if wrong:
+    sys.exit(f"VPN checks in a proxy test: {wrong}")
+start(); tap("History"); time.sleep(1); shot("35-history")
 crash = adb("logcat", "-d", "-b", "crash")
 if PKG in crash:
     sys.exit(crash[-3000:])

@@ -18,6 +18,7 @@ import com.proxyguard.core.Lang
 import com.proxyguard.core.Redactor
 import com.proxyguard.core.Reports
 import com.proxyguard.core.Status
+import com.proxyguard.core.TestMode
 import com.proxyguard.core.Texts
 import java.io.File
 import java.text.SimpleDateFormat
@@ -52,7 +53,7 @@ object Exporter {
     private fun blocks(r: AuditReport, l: Lang): List<Block> = buildList {
         fun x(en: String, ar: String) = if (l == Lang.AR) ar else en
         val s = r.score
-        add(Block(x("Connection test report", "تقرير فحص الاتصال"), 20f, true, before = 0f))
+        add(Block(x("Test report: ", "تقرير الفحص: ") + Texts.test(r.kind, r.mode, l), 20f, true, before = 0f))
         add(Block("ProxyGuard Auditor, " + SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date(r.startedAt)), 10f, color = MUTED))
         add(Block(s.value?.let { "$it%  ${Texts.grade(checkNotNull(s.grade), l)}" } ?: x("No result", "لا نتيجة"), 28f, true, before = 14f))
         add(Block("${x("Confidence", "مستوى الثقة")} ${s.confidence}% (${s.testedChecks}/${s.applicableChecks})", 11f))
@@ -61,6 +62,7 @@ object Exporter {
         s.categories.filter { it.applicable }.forEach { c ->
             add(Block(Texts.category(c.category, l) + ": " + (c.result?.let { "${Reports.pct(it)}% × ${c.weight} = ${Reports.num(c.points)}" } ?: Texts.status(Status.NOT_TESTED, l)), 11f, before = 2f))
         }
+        if (r.mode == TestMode.PROXY) add(Block(Texts.proxyNote(r.kind, l), 11f, color = MUTED, before = 8f))
         add(Block(x("Findings", "النتائج"), 14f, true, before = 16f))
         Reports.sorted(r.results).forEach { c ->
             val f = Texts.of(c, l)

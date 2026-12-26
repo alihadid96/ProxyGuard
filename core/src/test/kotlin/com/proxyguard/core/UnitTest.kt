@@ -12,7 +12,7 @@ class UnitTest {
     private val scorer = Scorer(ScoringRules.load())
     private fun r(c: Category, s: Status, sev: Severity = Severity.HIGH, cap: Cap? = null) = CheckResult("x", c, s, sev, "c", caps = setOfNotNull(cap))
 
-    @Test fun `weights add up to 100`() = assertEquals(100, ScoringRules.load().weights.values.sum())
+    @Test fun `weights add up to 100`() = TestMode.entries.forEach { assertEquals(it.name, 100, ScoringRules.load().weights.getValue(it).values.sum()) }
 
     @Test fun `untested categories are left out and never count as a pass`() {
         val one = listOf(r(Category.LEAKS, Status.WARNING))
@@ -109,5 +109,18 @@ class UnitTest {
     @Test fun `masked reports hide host names and servers`() {
         val m = Redactor.maskAddresses(CheckResult(Ids.VIS_HOSTNAME, Category.VISIBILITY, Status.WARNING, Severity.LOW, "server", listOf(Evidence("Host name", "static.24.113.0.203.example.net"), Evidence("Server", "vpn.example.net"))))
         assertFalse(m.evidence.any { "113" in it.value || "vpn." in it.value })
+    }
+
+    @Test fun `the same results score differently for a VPN and a proxy`() {
+        val x = listOf(r(Category.AUTHENTICATION, Status.PASS), r(Category.LEAKS, Status.FAIL))
+        assertEquals(44, scorer.score(x, TestMode.VPN).value); assertEquals(56, scorer.score(x, TestMode.PROXY).value)
+    }
+
+    @Test fun `a proxy report keeps its mode, and old reports get one`() {
+        val p = report.copy(mode = TestMode.PROXY, score = scorer.score(report.results, TestMode.PROXY))
+        assertEquals(p, Reports.fromJson(Reports.toJson(p), scorer))
+        val old = Reports.toJson(report.copy(kind = ConnectionKind.WIFI_PROXY)).replace("\"mode\":\"VPN\",", "")
+        assertEquals(TestMode.PROXY, Reports.fromJson(old, scorer).mode)
+        assertTrue("does not affect the score" in Reports.toHtml(p, Lang.EN)); assertFalse("does not affect the score" in Reports.toHtml(report, Lang.EN))
     }
 }

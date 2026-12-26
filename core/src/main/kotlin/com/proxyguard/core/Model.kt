@@ -12,8 +12,17 @@ enum class Lang { EN, AR }
 /** What the phone is connected through. */
 enum class ConnectionKind { VPN, WIFI_PROXY, PROXY_SCRIPT, VPN_NOT_FOR_THIS_APP, NONE, OFFLINE }
 
+/**
+ * A VPN should carry everything, a proxy only what is sent to it. So they get different checks and weights.
+ * Android shows proxy apps such as v2rayNG as a VPN, which is why the user picks the mode.
+ */
+enum class TestMode { VPN, PROXY }
+
 /** What the user says the VPN app uses. Chosen from a list, never read from a config. */
-enum class ServerType { WIREGUARD, OPENVPN, IKEV2, REALITY, TLS, HTTPS, QUIC, SHADOWSOCKS, VMESS, VLESS_PLAIN, SOCKS5, HTTP, L2TP, PPTP }
+enum class ServerType { WIREGUARD, OPENVPN, IKEV2, REALITY, TLS, HTTPS, QUIC, SHADOWSOCKS, VMESS, VLESS_PLAIN, SOCKS5, HTTP, L2TP, PPTP;
+
+    val mode get() = if (this in setOf(WIREGUARD, OPENVPN, IKEV2, L2TP, PPTP)) TestMode.VPN else TestMode.PROXY
+}
 
 /** Optional and without any login: enough to look at the server the way a stranger would. */
 data class ServerInfo(val type: ServerType, val host: String = "", val port: Int = 0) {
@@ -87,4 +96,5 @@ data class AuditReport(
     val results: List<CheckResult>,
     val phone: List<PhoneIssue>,
     val score: Score,
+    val mode: TestMode = TestMode.VPN,
 )

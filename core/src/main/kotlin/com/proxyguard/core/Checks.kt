@@ -101,7 +101,7 @@ private val ipv6 = Check(Ids.LEAK_V6, Category.LEAKS, Severity.CRITICAL) { c ->
 }
 
 private val routes = Check(Ids.LEAK_ROUTES, Category.LEAKS, Severity.HIGH, needsInternet = false) { c ->
-    if (!c.isVpn) return@Check na()
+    if (!c.testsVpn) return@Check na()
     val e = arrayOf("Interface" ev c.snap.interfaceName, "All IPv4 through VPN" ev c.snap.hasIpv4Default, "All IPv6 through VPN" ev c.snap.hasIpv6Default)
     if (c.snap.hasIpv4Default) pass("full", *e) else warn("split", *e)
 }
@@ -130,7 +130,7 @@ private val dns = Check(Ids.LEAK_DNS, Category.LEAKS, Severity.CRITICAL) { c ->
 }
 
 private val dnsConfig = Check(Ids.LEAK_DNS_CONFIG, Category.LEAKS, Severity.MEDIUM, needsInternet = false) { c ->
-    if (!c.isVpn) return@Check na()
+    if (!c.testsVpn) return@Check na()
     val v = c.snap.dnsServers; val u = c.snap.underlyingDns
     val e = arrayOf("DNS set by VPN" ev v.ifEmpty { listOf("none") }.joinToString(), "DNS of your network" ev u.ifEmpty { listOf("not visible") }.joinToString())
     when {
@@ -155,7 +155,7 @@ private val webrtc = Check(Ids.LEAK_WEBRTC, Category.LEAKS, Severity.CRITICAL, t
 }
 
 private val udp = Check(Ids.LEAK_UDP, Category.LEAKS, Severity.HIGH) { c ->
-    if (c.isProxy) return@Check warn("not_proxied", "UDP through the proxy" ev "never, it carries web traffic only", sev = Severity.MEDIUM)
+    if (c.isProxy) return@Check na() // An HTTP proxy cannot carry UDP. That is how it works, not a fault.
     val seen = c.io { Stun.ask(c.platform.active, c.bag, c.ep.stunHost, c.ep.stunPort) }?.hostAddress
         ?: return@Check nt("blocked", "UDP answer" ev "none")
     val exit = c.seenV4(); val e = arrayOf("UDP address" ev seen, "Web address" ev exit)
@@ -168,19 +168,19 @@ private val udp = Check(Ids.LEAK_UDP, Category.LEAKS, Severity.HIGH) { c ->
 }
 
 private val bypass = Check(Ids.LEAK_BYPASS, Category.LEAKS, Severity.HIGH) { c ->
+    if (!c.testsVpn) return@Check na() // Apps are free not to use a proxy.
     val r = attempt { c.directV4() }
     val ex = r.exceptionOrNull()
     when {
         ex is BypassBlocked -> pass("blocked", "Direct connection" ev "refused by Android")
         ex != null -> nt("no_answer", "Direct connection" ev ex.javaClass.simpleName)
         r.getOrNull() == null -> nt("no_other_network")
-        c.isProxy -> warn("app_choice", "Address without proxy" ev r.getOrNull(), sev = Severity.MEDIUM)
         else -> fail("possible", "Direct connection" ev "worked", "Address outside VPN" ev r.getOrNull())
     }
 }
 
 private val drop = Check(Ids.LEAK_DROP, Category.LEAKS, Severity.HIGH, needsInternet = false) { c ->
-    if (c.isVpn) nt("manual") else na()
+    if (c.testsVpn) nt("manual") else na()
 }
 
 // ---------------------------------------------------------------- integrity
