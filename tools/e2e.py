@@ -26,8 +26,9 @@ def find(text, wait=20):
     end = time.time() + wait
     while time.time() < end:
         for n in nodes():
-            if "isn't responding" in n.get("text", ""):
-                adb("shell", "input", "keyevent", "BACK")
+            if n.get("text", "") == "Wait":  # a frozen system app covers the screen
+                a, b, c, d = [int(v) for v in re.findall(r"\d+", n.get("bounds"))]
+                adb("shell", "input", "tap", str((a + c) // 2), str((b + d) // 2))
             if text in n.get("text", ""):
                 return [int(v) for v in re.findall(r"\d+", n.get("bounds"))]
         time.sleep(1)
@@ -74,7 +75,7 @@ adb("uninstall", PKG)
 print(adb("install", apk))
 adb("logcat", "-c")
 start = lambda: (adb("shell", "am", "force-stop", PKG), adb("shell", "am", "start", "-W", "-n", f"{PKG}/.MainActivity"), time.sleep(3))
-start(); find("Connect first, then come back"); shot("1-not-connected")
+start(); find("Connect first, then come back", 90); shot("1-not-connected")
 try:
     # 10.0.2.2 is the computer the emulator runs on, where Squid listens.
     adb("shell", "settings", "put", "global", "http_proxy", "10.0.2.2:3128"); time.sleep(3)
