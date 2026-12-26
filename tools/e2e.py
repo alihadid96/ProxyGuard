@@ -26,6 +26,8 @@ def find(text, wait=20):
     end = time.time() + wait
     while time.time() < end:
         for n in nodes():
+            if "isn't responding" in n.get("text", ""):
+                adb("shell", "input", "keyevent", "BACK")
             if text in n.get("text", ""):
                 return [int(v) for v in re.findall(r"\d+", n.get("bounds"))]
         time.sleep(1)
@@ -66,6 +68,8 @@ def shot(name):
     open(f"{out}/{name}.png", "wb").write(adb("exec-out", "screencap", "-p", raw=True))
 
 
+adb("shell", "settings", "put", "global", "hide_error_dialogs", "1")  # a slow emulator launcher must not cover the app
+adb("shell", "input", "keyevent", "BACK")
 adb("uninstall", PKG)
 print(adb("install", apk))
 adb("logcat", "-c")
