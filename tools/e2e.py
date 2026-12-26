@@ -2,7 +2,7 @@
 import os, re, subprocess, sys, time
 import xml.etree.ElementTree as ET
 
-apk, out = sys.argv[1], sys.argv[2]
+apk, out, helper = sys.argv[1], sys.argv[2], sys.argv[3]
 PKG = "com.proxyguard.auditor"
 os.makedirs(out, exist_ok=True)
 
@@ -47,6 +47,21 @@ def swipe(n=1):
         time.sleep(1)
 
 
+def read_all(pages=9):
+    """Everything on a scrolling screen."""
+    seen = []
+    for _ in range(pages):
+        seen += [t for t in (n.get("text") for n in nodes()) if t and t not in seen]
+        swipe()
+    return seen
+
+
+def expect(seen, *wanted):
+    missing = [w for w in wanted if not any(w in s for s in seen)]
+    if missing:
+        shot("missing"); sys.exit(f"Missing: {missing}\nSeen: {seen}")
+
+
 def shot(name):
     open(f"{out}/{name}.png", "wb").write(adb("exec-out", "screencap", "-p", raw=True))
 
@@ -63,16 +78,33 @@ try:
     tap("Test my connection"); shot("3-review")
     swipe(2); tap("I own this proxy"); shot("4-review-end")
     tap("Start the test"); time.sleep(3); shot("5-running")
-    find("How this was calculated", 180); shot("6-results")
+    find("How this was calculated", 300); shot("6-results")
     texts = [n.get("text") for n in nodes() if n.get("text")]; print("RESULT", texts)
     tap("How this was calculated"); shot("7-calculation")
     adb("shell", "input", "keyevent", "BACK"); time.sleep(1)
-    swipe(1); shot("8-findings"); print("FINDINGS", [n.get("text") for n in nodes() if n.get("text")])
-    tap("Traffic to the proxy is not encrypted"); shot("9-detail")
+    swipe(2); shot("8-findings"); print("FINDINGS", [n.get("text") for n in nodes() if n.get("text")])
+    
     start(); tap("Settings"); shot("10-settings"); tap("العربية"); tap("الفحص"); shot("11-arabic-home")
     tap("آخر فحص"); shot("12-arabic-results"); swipe(1); shot("13-arabic-findings")
 finally:
     adb("shell", "settings", "put", "global", "http_proxy", ":0")
+time.sleep(3)
+
+# A real Android VPN, with three faults built in.
+TEST = PKG + ".test"
+print(adb("install", "-r", "-t", helper))
+adb("shell", "appops", "set", TEST, "ACTIVATE_VPN", "allow")
+adb("shell", "am", "start", "-W", "-n", f"{TEST}/{PKG}.TestVpnActivity"); time.sleep(5)
+start(); tap("الإعدادات"); tap("English"); tap("Test")
+find("Your VPN is connected"); shot("20-vpn-home")
+tap("Test my connection"); shot("21-vpn-review"); swipe(1)
+tap("Choose the type"); shot("22-vpn-types"); tap("WireGuard"); shot("23-vpn-chosen")
+tap("Start the test"); find("How this was calculated", 300); shot("24-vpn-results")
+swipe(2); shot("25-vpn-findings"); swipe(3); shot("26-vpn-websites")
+start(); tap("Last test"); find("How this was calculated"); seen = read_all(); print("VPN", seen)
+expect(seen, "Any app on this phone can use your proxy", "Others on your Wi-Fi can use your proxy", "Only part of your traffic uses the VPN",
+       "Apps can go around the VPN", "This connection type encrypts your traffic", "The login uses keys", "The encryption is modern",
+       "What websites see", "Packets are smaller than usual")
 crash = adb("logcat", "-d", "-b", "crash")
 if PKG in crash:
     sys.exit(crash[-3000:])

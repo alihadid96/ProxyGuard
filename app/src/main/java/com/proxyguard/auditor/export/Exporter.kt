@@ -71,6 +71,13 @@ object Exporter {
             if (c.evidence.isNotEmpty()) add(Block(c.evidence.joinToString("\n") { "${it.label}: ${it.value}" }, 9f, mono = true))
             if (f.fix.isNotEmpty() && c.status != Status.PASS) add(Block(x("Fix: ", "الحل: ") + f.fix, 11f))
         }
+        val v = Reports.visibility(r.results)
+        if (v.isNotEmpty()) add(Block(x("What websites see, not scored", "ما تراه المواقع، خارج النتيجة"), 14f, true, before = 16f))
+        v.forEach { c ->
+            val f = Texts.of(c, l)
+            add(Block(f.title, 12f, true, before = 10f)); add(Block(f.meaning, 11f, before = 2f))
+            if (c.evidence.isNotEmpty()) add(Block(c.evidence.joinToString("\n") { "${it.label}: ${it.value}" }, 9f, mono = true))
+        }
         add(Block(x("This phone, not scored", "هذا الهاتف، خارج النتيجة"), 14f, true, before = 16f))
         r.phone.map { Texts.phone(it, l) }.forEach { f ->
             add(Block(f.title, 12f, true, before = 8f))

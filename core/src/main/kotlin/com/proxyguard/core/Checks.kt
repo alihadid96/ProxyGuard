@@ -33,9 +33,21 @@ object Ids {
     const val AUTH_METHOD = "auth.method"
     const val EXP_PRIVATE = "exposure.private"
     const val EXP_PORTS = "exposure.ports"
+    const val EXP_LOCAL = "exposure.local_proxy"
+    const val EXP_LAN = "exposure.local_network"
+    const val EXP_SERVER = "exposure.server_ports"
+    const val VIS_NETWORK = "seen.network"
+    const val VIS_HOSTNAME = "seen.hostname"
+    const val VIS_BLACKLIST = "seen.blacklist"
+    const val VIS_TIMEZONE = "seen.timezone"
+    const val VIS_LANGUAGE = "seen.language"
+    const val VIS_DNS = "seen.dns_country"
+    const val VIS_LATENCY = "seen.latency"
+    const val VIS_QUIC = "seen.http3"
+    const val VIS_MTU = "seen.packet_size"
 }
 
-private class Check(
+internal class Check(
     override val id: String,
     override val category: Category,
     override val severity: Severity,
@@ -53,9 +65,9 @@ private class Check(
     fun na() = result(Status.NOT_APPLICABLE, "not_applicable")
 }
 
-private infix fun String.ev(v: Any?) = Evidence(this, v?.toString() ?: "unknown")
+internal infix fun String.ev(v: Any?) = Evidence(this, v?.toString() ?: "unknown")
 
-private suspend fun <T> attempt(f: suspend () -> T): Result<T> =
+internal suspend fun <T> attempt(f: suspend () -> T): Result<T> =
     try { Result.success(f()) } catch (e: CancellationException) { throw e } catch (e: Exception) { Result.failure(e) }
 
 // ---------------------------------------------------------------- leaks
@@ -105,7 +117,7 @@ private val dns = Check(Ids.LEAK_DNS, Category.LEAKS, Severity.CRITICAL) { c ->
         }
     }
     fun ask(p: NetPath) = p.resolve(c.ep.dnsWhoami).firstOrNull()?.hostAddress
-    val used = attempt { c.io { ask(c.platform.active) } }.getOrNull() ?: return@Check nt("no_answer")
+    val used = c.resolver() ?: return@Check nt("no_answer")
     val normal = c.platform.underlying?.let { u -> attempt { c.io { ask(u) } }.getOrNull() }
     val exit = c.seenV4(); val exit6 = c.seenV6()
     val e = arrayOf("DNS server in use" ev used, "DNS server without VPN" ev (normal ?: "not visible"), "VPN address" ev exit)
@@ -284,18 +296,8 @@ private suspend fun AuditContext.anonymous(): HttpResponse? = attempt {
 
 internal suspend fun AuditContext.proxyAsksLogin(): Boolean = isProxy && anonymous()?.status == 407
 
-private val encLink = Check(Ids.ENC_LINK, Category.ENCRYPTION, Severity.CRITICAL, needsInternet = false) { c ->
-    if (c.isVpn) nt("vpn_private")
-    // Android's Wi-Fi proxy setting only speaks plain HTTP to the proxy.
-    else fail("none", "Proxy" ev "${c.snap.proxyHost}:${c.snap.proxyPort}", "Encryption to proxy" ev "none", cap = Cap.NO_ENCRYPTION)
-}
-
-private val encStrength = Check(Ids.ENC_STRENGTH, Category.ENCRYPTION, Severity.HIGH, needsInternet = false) { c ->
-    if (c.isVpn) nt("vpn_private") else na()
-}
-
 private val anon = Check(Ids.AUTH_ANON, Category.AUTHENTICATION, Severity.CRITICAL) { c ->
-    if (c.isVpn) return@Check nt("vpn_private")
+    if (c.isVpn) return@Check vpnAnonymous(c)
     val r = c.anonymous() ?: return@Check nt("no_answer")
     val e = "Answer without login" ev r.status
     val addr = Ip.parse(checkNotNull(c.snap.proxyHost)) ?: attempt { c.io { c.platform.active.resolve(c.snap.proxyHost!!).first() } }.getOrNull()
@@ -308,7 +310,7 @@ private val anon = Check(Ids.AUTH_ANON, Category.AUTHENTICATION, Severity.CRITIC
 }
 
 private val authMethod = Check(Ids.AUTH_METHOD, Category.AUTHENTICATION, Severity.HIGH) { c ->
-    if (c.isVpn) return@Check nt("vpn_private")
+    if (c.isVpn) return@Check vpnMethod(c)
     val r = c.anonymous() ?: return@Check nt("no_answer")
     if (r.status != 407) return@Check na()
     val offered = r.all("Proxy-Authenticate").map { it.substringBefore(' ').lowercase() }.distinct()
@@ -323,7 +325,7 @@ private val authMethod = Check(Ids.AUTH_METHOD, Category.AUTHENTICATION, Severit
 }
 
 private val dummy = Check(Ids.AUTH_DUMMY, Category.AUTHENTICATION, Severity.CRITICAL) { c ->
-    if (c.isVpn) return@Check nt("vpn_private")
+    if (c.isVpn) return@Check na()
     val r = c.anonymous() ?: return@Check nt("no_answer")
     if (r.status != 407) return@Check na()
     if (!c.options.mayProbeProxy) return@Check nt("needs_permission")
@@ -340,7 +342,7 @@ private suspend fun probe(c: AuditContext, host: String, port: Int): Int? =
     attempt { c.io { c.web.tryConnect(host, port).status } }.getOrNull()
 
 private val expPrivate = Check(Ids.EXP_PRIVATE, Category.EXPOSURE, Severity.HIGH, timeoutMs = 25_000) { c ->
-    if (c.isVpn) return@Check nt("vpn_private")
+    if (c.isVpn) return@Check na()
     if (!c.options.mayProbeProxy) return@Check nt("needs_permission")
     if (c.proxyAsksLogin()) return@Check nt("proxy_login")
     val port = c.snap.proxyPort
@@ -356,7 +358,7 @@ private val expPrivate = Check(Ids.EXP_PRIVATE, Category.EXPOSURE, Severity.HIGH
 }
 
 private val expPorts = Check(Ids.EXP_PORTS, Category.EXPOSURE, Severity.MEDIUM) { c ->
-    if (c.isVpn) return@Check nt("vpn_private")
+    if (c.isVpn) return@Check na()
     if (!c.options.mayProbeProxy) return@Check nt("needs_permission")
     if (c.proxyAsksLogin()) return@Check nt("proxy_login")
     val s = probe(c, c.ep.portProbeHost, 853)
@@ -368,5 +370,5 @@ val allChecks: List<SecurityCheck> = listOf(
     routes, dnsConfig, ipv4, ipv6, dns, udp, webrtc, bypass, drop,
     tls, content, downgrade,
     headers, localAddress, banner,
-    encLink, encStrength, anon, authMethod, dummy, expPrivate, expPorts,
-)
+    encLink, encStrength, anon, authMethod, dummy, localProxy, localNetwork, serverPorts, expPrivate, expPorts,
+) + visibilityChecks

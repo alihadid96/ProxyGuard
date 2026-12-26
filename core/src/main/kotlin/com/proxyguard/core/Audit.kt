@@ -10,6 +10,13 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 
 /** Every outside address the audit may contact. All are shown to the user before a test. */
 data class Endpoints(
@@ -28,8 +35,16 @@ data class Endpoints(
     val echoHttps: String = "https://httpbin.org/get?show_env=1",
     val download: String = "https://speed.cloudflare.com/__down?bytes=10000000",
     val portProbeHost: String = "1.1.1.1",
+    /** Used when the first IP check does not answer, as some networks block it. */
+    val ipV4Backup: String = "https://api.ipify.org/",
+    val ipV6Backup: String = "https://api6.ipify.org/",
+    val dnsOverHttps: String = "https://1.1.1.1/dns-query",
+    val ipInfo: String = "https://api.ipapi.is/",
+    val quicHost: String = "1.1.1.1",
+    val quicPort: Int = 443,
+    val timing: String = "https://1.1.1.1/cdn-cgi/trace",
 ) {
-    fun withOwnIpCheck(url: String) = copy(ipV4 = url, ipV6 = url)
+    fun withOwnIpCheck(url: String) = copy(ipV4 = url, ipV6 = url, ipV4Backup = url, ipV6Backup = url)
 }
 
 data class AuditOptions(
@@ -37,6 +52,9 @@ data class AuditOptions(
     /** The user confirmed they own the proxy or may test it. Needed for the two active proxy probes. */
     val mayProbeProxy: Boolean = false,
     val endpoints: Endpoints = Endpoints(),
+    val server: ServerInfo? = null,
+    val language: String = java.util.Locale.getDefault().language,
+    val timeZone: String = java.util.TimeZone.getDefault().id,
 )
 
 /** The phone's normal public address, recorded with the VPN off. Lives in memory only. */
@@ -69,7 +87,7 @@ class AuditContext(val platform: Platform, val options: AuditOptions, private va
     private val direct = if (isProxy) Http(platform.active, platform.trust, bag)
         else platform.underlying?.let { Http(it, platform.trust, bag) }
 
-    private val memo = HashMap<String, Result<Any?>>()
+    private val memo = java.util.concurrent.ConcurrentHashMap<String, Result<Any?>>()
 
     /** Blocking work that Cancel and timeouts can end immediately. */
     suspend fun <T> io(block: () -> T): T = suspendCancellableCoroutine { c ->
@@ -87,8 +105,8 @@ class AuditContext(val platform: Platform, val options: AuditOptions, private va
         return r.getOrThrow()
     }
 
-    private fun ipFrom(r: HttpResponse, v6: Boolean): String {
-        val text = Regex("""(?m)^ip=(.+)$""").find(r.text)?.groupValues?.get(1) ?: r.text.take(4000)
+    private fun ipFrom(answer: String, v6: Boolean): String {
+        val text = Regex("""(?m)^ip=(.+)$""").find(answer)?.groupValues?.get(1) ?: answer.take(4000)
         return Ip.findAll(text).firstOrNull { (it is java.net.Inet6Address) == v6 }?.hostAddress?.substringBefore('%')
             ?: throw IOException("no address in the answer")
     }
@@ -96,11 +114,74 @@ class AuditContext(val platform: Platform, val options: AuditOptions, private va
     private suspend fun quiet(f: suspend () -> String?): String? =
         try { f() } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
 
-    suspend fun seenV4(): String? = quiet { once("v4") { io { ipFrom(web.get(ep.ipV4, Family.V4), false) } } }
-    suspend fun seenV6(): String? = if (isProxy) null else quiet { once("v6") { io { ipFrom(web.get(ep.ipV6, Family.V6), true) } } }
+    private suspend fun trace4(): String = once("t4") {
+        val first = quiet { io { web.get(ep.ipV4, Family.V4).text.also { ipFrom(it, false) } } }
+        first ?: io { web.get(ep.ipV4Backup, Family.V4).text }
+    }
+
+    /** Country of the address websites see, as two letters. */
+    suspend fun exitCountry(): String? = quiet { Regex("""(?m)^loc=([A-Z]{2})$""").find(trace4())?.groupValues?.get(1) } ?: seenV4()?.let { lookup(it)?.country }
+
+    /** DNS over HTTPS, so record types Android's own resolver cannot return still work. Null means no answer. */
+    suspend fun doh(name: String, type: String): List<String>? = try {
+        once("doh $type $name") {
+            io {
+                val r = web.get("${ep.dnsOverHttps}?name=$name&type=$type", accept = "application/dns-json")
+                val o = Json.parseToJsonElement(r.text).jsonObject
+                val status = o.getValue("Status").jsonPrimitive.content
+                if (status != "0" && status != "3") throw IOException("dns error")
+                val wanted = when (type) { "A" -> "1"; "PTR" -> "12"; else -> "16" }
+                o["Answer"]?.jsonArray.orEmpty().map { it.jsonObject }.filter { it.getValue("type").jsonPrimitive.content == wanted }
+                    .map { it.getValue("data").jsonPrimitive.content.trim('"', '.', ' ') }
+            }
+        }
+    } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+
+    /** Owner and network number from the public routing registry. No key and no daily limit. */
+    suspend fun owner(ip: String): Owner? {
+        val a = Ip.parse(ip) ?: return null
+        val zone = if (a is java.net.Inet4Address) "origin.asn.cymru.com" else "origin6.asn.cymru.com"
+        val number = doh("${Ip.reversed(a)}.$zone", "TXT")?.firstOrNull()?.substringBefore('|')?.trim()?.substringBefore(' ')?.toIntOrNull() ?: return null
+        return Owner(number, doh("AS$number.asn.cymru.com", "TXT")?.firstOrNull()?.substringAfterLast('|')?.trim().orEmpty())
+    }
+
+    /** Place and time zone. The free service allows 30 questions a day per address, so it may not answer. */
+    suspend fun lookup(ip: String): Place? = try {
+        once("ip $ip") {
+            io {
+                val o = Json.parseToJsonElement(web.get("${ep.ipInfo}?q=$ip").text).jsonObject
+                fun JsonObject.s(k: String) = (get(k) as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
+                val l = o["location"] as? JsonObject ?: o
+                val c = l.s("country_code") ?: o.s("country_code") ?: l.s("country")
+                Place(c?.let { v -> if (v.length == 2) v.uppercase() else java.util.Locale.getISOCountries().firstOrNull { java.util.Locale.Builder().setRegion(it).build().getDisplayCountry(java.util.Locale.ENGLISH).equals(v, true) } },
+                    l.s("city"), l.s("timezone"))
+            }
+        }
+    } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+
+    /** The DNS server that really asks the question on the current connection. */
+    suspend fun resolver(): String? = quiet { once("resolver") { io { platform.active.resolve(ep.dnsWhoami).firstOrNull()?.hostAddress } } }
+
+    /** A way to the user's server from outside the tunnel when Android allows it, else from inside. */
+    suspend fun outside(): Pair<NetPath, Boolean> {
+        val u = platform.underlying
+        return if (u != null && quiet { directV4() } != null) u to true else platform.active to false
+    }
+
+    suspend fun seenV4(): String? = quiet { once("v4") { ipFrom(trace4(), false) } }
+    suspend fun seenV6(): String? = if (isProxy) null else quiet {
+        once("v6") {
+            quiet { io { ipFrom(web.get(ep.ipV6, Family.V6).text, true) } }
+                ?: if (seenV4() == null) null else io { ipFrom(web.get(ep.ipV6Backup, Family.V6).text, true) }
+        }
+    }
 
     /** Throws [BypassBlocked] when Android forbids it. Null when there is no other network to try. */
-    suspend fun directV4(): String? = direct?.let { d -> once("d4") { io { ipFrom(d.get(ep.ipV4, Family.V4), false) } } }
+    suspend fun directV4(): String? = direct?.let { d -> once("d4") {
+        try { io { ipFrom(d.get(ep.ipV4, Family.V4).text, false) } }
+        catch (e: BypassBlocked) { throw e }
+        catch (_: IOException) { io { ipFrom(d.get(ep.ipV4Backup, Family.V4).text, false) } }
+    } }
 
     private fun publicUnderlying(v6: Boolean) = snap.underlyingAddresses.firstOrNull { a ->
         Ip.parse(a)?.let { !Ip.isPrivate(it) && (it is java.net.Inet6Address) == v6 } == true
@@ -112,12 +193,17 @@ class AuditContext(val platform: Platform, val options: AuditOptions, private va
     suspend fun isReal(ip: String?): Boolean =
         ip != null && (Ip.same(ip, realV4()) || (Ip.isV6(ip) && Ip.sameNetwork(ip, realV6())))
 
+    internal suspend fun memoDoors(f: suspend () -> List<Triple<Int, Door, String>>) = once("doors", f)
+
     suspend fun webRtc(): List<IceCandidate>? = once("rtc") { platform.webRtc(ep.stunHost, ep.stunPort) }
 
     companion object {
         private val pool = Executors.newCachedThreadPool(ThreadFactory { r -> Thread(r, "audit").apply { isDaemon = true } })
     }
 }
+
+data class Owner(val asn: Int, val name: String)
+data class Place(val country: String?, val city: String?, val timeZone: String?)
 
 interface SecurityCheck {
     val id: String

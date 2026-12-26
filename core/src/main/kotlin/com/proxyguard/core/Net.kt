@@ -49,6 +49,9 @@ data class HttpResponse(val status: Int, val headers: List<Pair<String, String>>
     val text get() = String(body, Charsets.UTF_8)
 }
 
+data class TlsInfo(val version: String, val cipher: String, val chain: List<X509Certificate>)
+data class Timing(val connectMs: Double, val answerMs: Double)
+
 class ProxyRefused(val response: HttpResponse) : IOException("proxy answered ${response.status}")
 class CertificateRejected(val chain: List<X509Certificate>, cause: Throwable) : IOException("certificate rejected", cause)
 
@@ -84,8 +87,8 @@ class Http(
     private val proxy: ProxyAddress? = null,
     private val timeoutMs: Int = 5000,
 ) {
-    fun get(url: String, family: Family = Family.ANY, proxyHeaders: List<String> = emptyList()): HttpResponse =
-        fetch(url, family, proxyHeaders, LIMIT)
+    fun get(url: String, family: Family = Family.ANY, proxyHeaders: List<String> = emptyList(), accept: String = "*/*"): HttpResponse =
+        fetch(url, family, proxyHeaders, LIMIT, accept)
 
     /** Counts up to [max] bytes of the answer without keeping them. */
     fun download(url: String, max: Int): Int {
@@ -95,7 +98,7 @@ class Http(
     }
     private var counted = 0
 
-    private fun fetch(url: String, family: Family, proxyHeaders: List<String>, max: Int): HttpResponse {
+    private fun fetch(url: String, family: Family, proxyHeaders: List<String>, max: Int, accept: String = "*/*"): HttpResponse {
         val u = URI(url)
         val tls = u.scheme == "https"
         val host = u.host.removePrefix("[").removeSuffix("]")
@@ -111,21 +114,10 @@ class Http(
             }
             var socket = raw
             var chain = emptyList<X509Certificate>()
-            if (tls) {
-                val rec = RecordingTrust(trust)
-                val ctx = SSLContext.getInstance("TLS").apply { init(null, arrayOf(rec), null) }
-                val s = ctx.socketFactory.createSocket(raw, host, port, true) as SSLSocket
-                s.sslParameters = s.sslParameters.apply { endpointIdentificationAlgorithm = "HTTPS" }
-                try { s.startHandshake() } catch (e: IOException) {
-                    if (rec.chain.isNotEmpty() && isCertificateProblem(e)) throw CertificateRejected(rec.chain, e)
-                    throw e
-                }
-                chain = rec.chain
-                socket = s
-            }
+            if (tls) { val t = secure(raw, host, port); chain = t.second; socket = t.first }
             val line = if (proxy != null && !tls) "http://$hostHeader$target" else target
             val req = buildString {
-                append("GET $line HTTP/1.1\r\nHost: $hostHeader\r\nUser-Agent: Mozilla/5.0\r\nAccept: */*\r\n")
+                append("GET $line HTTP/1.1\r\nHost: $hostHeader\r\nUser-Agent: Mozilla/5.0\r\nAccept: $accept\r\n")
                 if (proxy != null && !tls) proxyHeaders.forEach { append(it).append("\r\n") }
                 append("Connection: close\r\n\r\n")
             }
@@ -136,6 +128,50 @@ class Http(
         } finally {
             bag.remove(raw); runCatching { raw.close() }
         }
+    }
+
+    private fun secure(raw: Socket, host: String, port: Int): Pair<SSLSocket, List<X509Certificate>> {
+        val rec = RecordingTrust(trust)
+        val ctx = SSLContext.getInstance("TLS").apply { init(null, arrayOf(rec), null) }
+        val s = ctx.socketFactory.createSocket(raw, host, port, true) as SSLSocket
+        s.sslParameters = s.sslParameters.apply { endpointIdentificationAlgorithm = "HTTPS" }
+        try { s.startHandshake() } catch (e: IOException) {
+            if (rec.chain.isNotEmpty() && isCertificateProblem(e)) throw CertificateRejected(rec.chain, e)
+            throw e
+        }
+        return s to rec.chain
+    }
+
+    /** Completes a TLS handshake and hangs up. Sends no request. */
+    fun handshake(host: String, port: Int): TlsInfo {
+        val raw = open(host, port, Family.ANY)
+        try {
+            val (s, chain) = secure(raw, host, port)
+            return TlsInfo(s.session.protocol, s.session.cipherSuite, chain)
+        } finally { bag.remove(raw); runCatching { raw.close() } }
+    }
+
+    /**
+     * Times opening a connection against one question and answer inside it. When something on the way
+     * ends the TCP connection early, opening is much faster than the round trip to the site.
+     */
+    fun timing(url: String): Timing {
+        val u = URI(url); val host = u.host; val port = if (u.port > 0) u.port else 443
+        val t0 = System.nanoTime()
+        val raw = open(host, port, Family.V4)
+        val connect = (System.nanoTime() - t0) / 1e6
+        try {
+            if (proxy != null) connectThrough(raw, host, port, emptyList()).let { if (it.status != 200) throw ProxyRefused(it) }
+            val (s, chain) = secure(raw, host, port)
+            val req = "GET ${u.rawPath} HTTP/1.1\r\nHost: $host\r\nUser-Agent: Mozilla/5.0\r\n\r\n".toByteArray()
+            val times = (1..4).map {
+                val t = System.nanoTime()
+                s.outputStream.apply { write(req); flush() }
+                read(s.inputStream, chain)
+                (System.nanoTime() - t) / 1e6
+            }
+            return Timing(connect, times.drop(1).min())
+        } finally { bag.remove(raw); runCatching { raw.close() } }
     }
 
     /** Asks the proxy for a tunnel and closes it straight away. Sends nothing through it. */
@@ -277,4 +313,61 @@ object Stun {
     }
 
     private fun u16(p: ByteArray, o: Int) = ((p[o].toInt() and 0xff) shl 8) or (p[o + 1].toInt() and 0xff)
+}
+
+/** Asks a QUIC server which versions it speaks (RFC 9000, section 6). An answer proves HTTP/3 can work. */
+object Quic {
+    fun request(dcid: ByteArray, scid: ByteArray): ByteArray = ByteArray(1200).also {
+        it[0] = 0xC0.toByte()
+        for (k in 1..4) it[k] = 0x1a // a version nobody speaks, so the server must answer with its list
+        it[5] = 8; dcid.copyInto(it, 6); it[14] = 8; scid.copyInto(it, 15)
+    }
+
+    fun isAnswer(p: ByteArray, len: Int, scid: ByteArray): Boolean =
+        len >= 23 && p[0] < 0 && (1..4).all { p[it].toInt() == 0 } && p[5].toInt() == 8 && p.copyOfRange(6, 14).contentEquals(scid)
+
+    fun ask(path: NetPath, bag: SocketBag, host: String, port: Int, timeoutMs: Int = 1200, tries: Int = 2): Boolean {
+        val to = Ip.parse(host) ?: path.resolve(host).firstOrNull() ?: return false
+        val s = bag.add(path.udp())
+        try {
+            s.soTimeout = timeoutMs
+            val r = SecureRandom(); val d = ByteArray(8).also(r::nextBytes); val c = ByteArray(8).also(r::nextBytes)
+            val q = request(d, c); val buf = ByteArray(1500)
+            repeat(tries) {
+                s.send(DatagramPacket(q, q.size, to, port))
+                try {
+                    val a = DatagramPacket(buf, buf.size); s.receive(a)
+                    if (isAnswer(buf, a.length, c)) return true
+                } catch (_: java.net.SocketTimeoutException) {}
+            }
+            return false
+        } finally { bag.remove(s); s.close() }
+    }
+}
+
+enum class Door { CLOSED, OPEN, LOGIN, OTHER }
+
+/** Finds out whether a port is a proxy, and whether it lets a stranger in. Sends no login. */
+object ProxyProbe {
+    fun ask(path: NetPath, bag: SocketBag, address: InetAddress, port: Int, timeoutMs: Int): Pair<Door, String> {
+        fun <T> with(f: (Socket) -> T): T {
+            val s = bag.add(path.connect(address, port, timeoutMs))
+            try { s.soTimeout = timeoutMs; return f(s) } finally { bag.remove(s); runCatching { s.close() } }
+        }
+        val socks = try {
+            with { s -> s.getOutputStream().apply { write(byteArrayOf(5, 1, 0)); flush() }; val i = s.getInputStream(); if (i.read() == 5) i.read() else -1 }
+        } catch (e: java.net.SocketTimeoutException) { -1 } catch (e: java.net.ConnectException) { return Door.CLOSED to "" }
+        catch (e: java.net.SocketException) { -1 } catch (e: IOException) { return Door.CLOSED to "" }
+        if (socks == 0) return Door.OPEN to "SOCKS5"
+        if (socks == 0xff) return Door.LOGIN to "SOCKS5"
+        val http = runCatching {
+            with { s ->
+                s.getOutputStream().apply { write("CONNECT 1.1.1.1:443 HTTP/1.1\r\nHost: 1.1.1.1:443\r\n\r\n".toByteArray()); flush() }
+                val b = ByteArray(12); var n = 0
+                while (n < 12) { val r = s.getInputStream().read(b, n, 12 - n); if (r < 0) break; n += r }
+                Regex("""HTTP/1\.[01] (\d{3})""").find(String(b, Charsets.ISO_8859_1))?.groupValues?.get(1)?.toInt()
+            }
+        }.getOrNull()
+        return when (http) { 200 -> Door.OPEN to "HTTP"; 407 -> Door.LOGIN to "HTTP"; else -> Door.OTHER to "" }
+    }
 }

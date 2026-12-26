@@ -3,6 +3,7 @@ package com.proxyguard.auditor.ui
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.provider.Settings
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -19,9 +20,11 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -66,7 +69,10 @@ import com.proxyguard.core.ConnectionKind
 import com.proxyguard.core.Lang
 import com.proxyguard.core.Reliability
 import com.proxyguard.core.Reports
+import com.proxyguard.core.ServerInfo
+import com.proxyguard.core.ServerType
 import com.proxyguard.core.Status
+import com.proxyguard.core.Ids
 import com.proxyguard.core.Texts
 import com.proxyguard.core.allChecks
 import java.io.IOException
@@ -77,6 +83,10 @@ import java.util.Locale
 
 private fun Context.open(vararg actions: String) {
     for (a in actions) try { startActivity(Intent(a).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); return } catch (_: ActivityNotFoundException) {}
+}
+
+private fun Context.browse(url: String) {
+    try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: ActivityNotFoundException) {}
 }
 
 @Composable
@@ -213,10 +223,9 @@ fun ReviewScreen(vm: AuditViewModel, live: Live, prefs: Prefs) {
         Item(tr("Tampering", "التلاعب"), tr("Fake certificates and changed pages", "الشهادات المزيفة والصفحات المعدّلة"))
         Item(tr("Privacy", "الخصوصية"), tr("What websites can learn about you", "ما الذي تعرفه المواقع عنك"))
         if (proxy) Item(tr("The proxy itself", "البروكسي نفسه"), tr("Encryption, login type and open access", "التشفير ونوع تسجيل الدخول والوصول المفتوح"))
-        else {
-            Heading(tr("What we cannot see", "ما لا يمكننا رؤيته"))
-            Item(tr("Encryption and login strength", "قوة التشفير وتسجيل الدخول"), tr("Your VPN app keeps these private, so they are marked Not tested.", "تطبيق VPN يخفي ذلك، لذلك يظهر «لم يُختبر»."))
-        }
+        else Item(tr("Exposure", "الانكشاف"), tr("Whether other apps or people can use your VPN app's proxy port", "هل يستطيع تطبيق أو شخص آخر استخدام منفذ البروكسي في تطبيق VPN"))
+        Item(tr("What websites see", "ما تراه المواقع"), tr("Provider, blacklists, time zone, delay and other signs of a VPN", "المزود والقوائم السوداء والمنطقة الزمنية والتأخير وعلامات أخرى على VPN"))
+        if (!proxy) ServerPanel(vm, prefs.server)
         Panel {
             Heading(tr("What this test will contact", "ما الذي سيتصل به الفحص"))
             if (!prefs.external) Muted(tr("Nothing outside your phone. Most checks will be marked Not tested.", "لا شيء خارج هاتفك. ستظهر معظم الفحوص «لم يُختبر»."))
@@ -229,6 +238,9 @@ fun ReviewScreen(vm: AuditViewModel, live: Live, prefs: Prefs) {
                 Host(e.stunHost, "UDP, WebRTC")
                 (e.tls + e.emptyPage + e.knownPage + e.redirectsToHttps).map(::host).distinct().forEach { Host(it, tr("Page check", "فحص الصفحات")) }
                 Host(host(e.echoHttp), tr("Header check", "فحص الترويسات"))
+                Host(host(e.ipInfo), tr("Location", "الموقع"))
+                if (e.ipV4Backup != e.ipV4) Host(host(e.ipV4Backup), tr("Backup IP check", "فحص IP احتياطي"))
+                prefs.server?.takeIf { !proxy && it.hasAddress }?.let { Host("${it.host}:${it.port}", tr("Your server", "خادمك")) }
                 if (speed) Host(host(e.download), tr("Speed", "السرعة"))
             }
         }
@@ -236,7 +248,46 @@ fun ReviewScreen(vm: AuditViewModel, live: Live, prefs: Prefs) {
             "يحاول أحد الفحوص الاتصال خارج VPN عن قصد. إن سمح VPN بذلك فسيرى الخادم الأول أعلاه عنوانك الحقيقي مرة واحدة."))
         if (proxy) Tick(tr("I own this proxy or may test it", "أملك هذا البروكسي أو يحق لي فحصه"),
             tr("Adds one made-up login and four gentle access probes.", "يضيف محاولة دخول وهمية واحدة وأربع محاولات وصول خفيفة."), mine) { mine = it }
+        else if (prefs.external) Tick(tr("I own this server or may test it", "أملك هذا الخادم أو يحق لي فحصه"),
+            tr("Checks ten ports on the server, once each.", "يفحص عشرة منافذ على الخادم، مرة واحدة لكل منفذ."), mine) { mine = it }
         if (prefs.external) Tick(tr("Measure download speed", "قِس سرعة التنزيل"), tr("Uses about 10 MB of data. Not scored.", "يستهلك نحو 10 ميغابايت. لا يؤثر في النتيجة."), speed) { speed = it }
+    }
+}
+
+/** One tap fills in what Android hides. There is deliberately no field for a login. */
+@Composable
+private fun ServerPanel(vm: AuditViewModel, s: ServerInfo?) {
+    val l = LocalLang.current
+    var choosing by remember { mutableStateOf(false) }
+    var host by rememberSaveable { mutableStateOf(s?.host.orEmpty()) }
+    var port by rememberSaveable { mutableStateOf(s?.port?.takeIf { it > 0 }?.toString().orEmpty()) }
+    fun save(type: ServerType?, h: String, p: String) = vm.update { q -> q.copy(server = type?.let { ServerInfo(it, h, p.toIntOrNull()?.takeIf { n -> n in 1..65535 } ?: 0) }) }
+    if (choosing) AlertDialog(
+        onDismissRequest = { choosing = false },
+        title = { Text(tr("Your connection type", "نوع اتصالك"), style = MaterialTheme.typography.titleLarge) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                ServerType.entries.forEach { t -> Choice(Texts.serverType(t, l), s?.type == t) { save(t, host, port); choosing = false } }
+                Choice(tr("I don't know", "لا أعرف"), s == null) { save(null, "", ""); choosing = false }
+            }
+        },
+        confirmButton = { TextButton({ choosing = false }) { Text(tr("Close", "إغلاق")) } },
+    )
+    Panel {
+        Heading(tr("Your connection type", "نوع اتصالك"))
+        Muted(tr("Android hides this from other apps. Pick it to test encryption and authentication.", "يخفي أندرويد ذلك عن التطبيقات الأخرى. اختره لفحص التشفير والمصادقة."))
+        LinkText(s?.let { Texts.serverType(it.type, l) } ?: tr("Choose the type", "اختر النوع"), Modifier.fillMaxWidth()) { choosing = true }
+        if (s != null && s.type in listOf(ServerType.TLS, ServerType.HTTPS, ServerType.SOCKS5, ServerType.HTTP)) {
+            OutlinedTextField(
+                host, { v -> host = v.trim().filter { it.isLetterOrDigit() || it in ".-:" }.take(253); save(s.type, host, port) },
+                Modifier.fillMaxWidth(), label = { Text(tr("Server address (optional)", "عنوان الخادم (اختياري)")) }, singleLine = true,
+            )
+            OutlinedTextField(
+                port, { v -> port = v.filter { it in '0'..'9' }.take(5); save(s.type, host, port) },
+                Modifier.fillMaxWidth(), label = { Text(tr("Port", "المنفذ")) }, singleLine = true,
+            )
+            Muted(tr("With the address, the app tests the server itself. Never enter a password here.", "مع العنوان يفحص التطبيق الخادم نفسه. لا تكتب كلمة مرور هنا أبدًا."))
+        }
     }
 }
 
@@ -298,10 +349,13 @@ fun RunningScreen(vm: AuditViewModel, p: Progress) {
 // ------------------------------------------------------------------ results
 
 @Composable
-fun ResultsScreen(vm: AuditViewModel, r: AuditReport, speed: Reliability?, onNotice: (Notice) -> Unit) {
+fun ResultsScreen(vm: AuditViewModel, r: AuditReport, speed: Reliability?, earlier: AuditReport?, onNotice: (Notice) -> Unit) {
     var export by remember { mutableStateOf(false) }
     if (export) ExportDialog(r, onNotice) { export = false }
-    Page(kindName(r.kind), vm::back, action = { LinkText(tr("Export", "تصدير")) { export = true } }, wide = true) {
+    Page(kindName(r.kind), vm::back, action = { LinkText(tr("Export", "تصدير")) { export = true } }, wide = true, bottom = {
+        Primary(tr("Test again", "أعد الفحص")) { vm.tab(Screen.Home); vm.go(Screen.Review) }
+        if (earlier != null) Secondary(tr("Compare with the test before", "قارن بالفحص السابق")) { vm.go(Screen.Compare(earlier, r)) }
+    }) {
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             if (maxWidth >= 760.dp) Row(horizontalArrangement = Arrangement.spacedBy(40.dp)) {
                 Column(Modifier.weight(1f), Arrangement.spacedBy(18.dp)) { Summary(vm, r, speed) }
@@ -355,17 +409,9 @@ private fun Findings(vm: AuditViewModel, r: AuditReport) {
     )
     for ((name, list) in groups) if (list.isNotEmpty()) Column {
         Row(Modifier.padding(bottom = 8.dp)) { Heading(name, Modifier.weight(1f)); Muted("${list.size}") }
-        list.forEach { c ->
-            Divide()
-            Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { vm.go(Screen.Detail(c)) }.heightIn(min = 60.dp).padding(vertical = 8.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
-                StatusIcon(c.status)
-                Column(Modifier.weight(1f)) {
-                    Text(Texts.of(c, l).title, style = MaterialTheme.typography.titleSmall)
-                    if (c.status == Status.FAIL || c.status == Status.WARNING) Muted(Texts.severity(c.severity, l))
-                }
-            }
-        }
+        list.forEach { c -> FindingRow(vm, c, l) }
     }
+    Visibility(vm, r)
     if (r.phone.isNotEmpty()) Panel {
         Heading(tr("This phone, not part of the score", "هذا الهاتف، خارج النتيجة"))
         r.phone.map { Texts.phone(it, l) }.forEach { f ->
@@ -375,6 +421,48 @@ private fun Findings(vm: AuditViewModel, r: AuditReport) {
         }
     }
     Muted(Texts.cannotVerify(l))
+}
+
+/** The signs sites like whoer and detectme look for. Kept apart, because being recognised is not a leak. */
+@Composable
+private fun Visibility(vm: AuditViewModel, r: AuditReport) {
+    val l = LocalLang.current; val c = LocalContext.current
+    val all = Reports.visibility(r.results)
+    if (all.isEmpty()) return
+    val signs = all.count { it.status == Status.WARNING }; val ran = all.count { it.status != Status.NOT_TESTED }
+    Column {
+        Heading(tr("What websites see", "ما تراه المواقع"))
+        Muted(tr("$signs of $ran checks show signs of a VPN or proxy. This does not change the score: your address can be hidden and still be recognised.",
+            "$signs من $ran فحوص تُظهر علامات على VPN أو بروكسي. لا يغيّر ذلك النتيجة: قد يكون عنوانك مخفيًا ومع ذلك يُعرف."), Modifier.padding(top = 4.dp, bottom = 10.dp))
+        all.firstOrNull { it.checkId == Ids.VIS_NETWORK }?.evidence?.filter { it.value != "unknown" }?.forEach { e -> Fact(evidenceName(e.label), ltr(e.value)) }
+        all.forEach { v -> FindingRow(vm, v, l) }
+    }
+    Panel {
+        Heading(tr("Compare with a website", "قارن مع موقع"))
+        Muted(tr("These sites also read the exact form of your packets, which an app cannot see. They open in your browser and will see your current address.",
+            "تقرأ هذه المواقع أيضًا الشكل الدقيق للحزم، وهو ما لا يستطيع التطبيق رؤيته. تُفتح في متصفحك وسترى عنوانك الحالي."))
+        Row(horizontalArrangement = Arrangement.spacedBy(28.dp)) {
+            LinkText("detectme.pro") { c.browse("https://detectme.pro") }
+            LinkText("whoer.net") { c.browse("https://whoer.net") }
+        }
+    }
+}
+
+@Composable
+private fun evidenceName(s: String) = when (s) {
+    "IP address" -> tr(s, "عنوان IP"); "Country" -> tr(s, "البلد"); "City" -> tr(s, "المدينة"); "Provider" -> tr(s, "المزود"); "Time zone there" -> tr("Time zone", "المنطقة الزمنية"); else -> s
+}
+
+@Composable
+private fun FindingRow(vm: AuditViewModel, c: CheckResult, l: Lang) {
+    Divide()
+    Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { vm.go(Screen.Detail(c)) }.heightIn(min = 60.dp).padding(vertical = 8.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
+        StatusIcon(c.status)
+        Column(Modifier.weight(1f)) {
+            Text(Texts.of(c, l).title, style = MaterialTheme.typography.titleSmall)
+            if (c.category != Category.VISIBILITY && (c.status == Status.FAIL || c.status == Status.WARNING)) Muted(Texts.severity(c.severity, l))
+        }
+    }
 }
 
 @Composable
@@ -415,7 +503,7 @@ fun DetailScreen(vm: AuditViewModel, c: CheckResult) {
     Page(tr("Finding", "التفاصيل"), vm::back) {
         Row(Modifier, Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
             StatusIcon(c.status)
-            val sev = if (c.status == Status.FAIL || c.status == Status.WARNING) tr(", ", "، ") + Texts.severity(c.severity, l) else ""
+            val sev = if (c.category != Category.VISIBILITY && (c.status == Status.FAIL || c.status == Status.WARNING)) tr(", ", "، ") + Texts.severity(c.severity, l) else ""
             Text(Texts.status(c.status, l) + sev, color = statusColor(c.status), style = MaterialTheme.typography.titleMedium)
         }
         Text(f.title, style = MaterialTheme.typography.headlineMedium)

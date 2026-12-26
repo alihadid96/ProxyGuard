@@ -45,11 +45,11 @@ jobs:
           SIGNING_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           gradle :app:assembleRelease --no-daemon --stacktrace
-          mv app/build/outputs/apk/release/app-release.apk ProxyGuard-1.0.1.apk
-          sha256sum ProxyGuard-1.0.1.apk | tee ProxyGuard-1.0.1.apk.sha256
+          mv app/build/outputs/apk/release/app-release.apk ProxyGuard-1.1.0.apk
+          sha256sum ProxyGuard-1.1.0.apk | tee ProxyGuard-1.1.0.apk.sha256
 
       - uses: actions/upload-artifact@v4
-        with: { name: ProxyGuard-1.0.1, path: "ProxyGuard-1.0.1.apk*" }
+        with: { name: ProxyGuard-1.1.0, path: "ProxyGuard-1.1.0.apk*" }
 
   emulator:
     runs-on: ubuntu-latest
@@ -77,11 +77,23 @@ jobs:
           profile: pixel_6
           script: |
             gradle :app:connectedDebugAndroidTest --no-daemon --stacktrace || { adb logcat -d -b crash | grep -v CRASHPAD | grep -vE 'F crashpad' | tail -60; exit 1; }
-            gradle :app:assembleRelease --no-daemon
-            python3 tools/e2e.py app/build/outputs/apk/release/app-release.apk shots
+            gradle :app:assembleRelease :app:assembleDebugAndroidTest --no-daemon
+            python3 tools/e2e.py app/build/outputs/apk/release/app-release.apk shots app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: screens, path: shots, if-no-files-found: ignore }
+      - name: TEMP print pictures
+        if: always()
+        run: |
+          pip install -q pillow
+          python3 - <<'PY'
+          import glob, base64, io
+          from PIL import Image
+          for f in sorted(glob.glob("shots/*.png")):
+              i = Image.open(f).convert("RGB"); i.thumbnail((540, 1200)); b = io.BytesIO(); i.save(b, "JPEG", quality=75)
+              t = base64.b64encode(b.getvalue()).decode()
+              for k in range(0, len(t), 4000): print("PIC", f.split("/")[-1], t[k:k+4000])
+          PY
 
   # Nothing is released unless the engine tests and the emulator test both pass.
   release:
@@ -91,11 +103,11 @@ jobs:
     permissions: { contents: write }
     steps:
       - uses: actions/download-artifact@v4
-        with: { name: ProxyGuard-1.0.1 }
+        with: { name: ProxyGuard-1.1.0 }
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0.1-build${{ github.run_number }}
-          name: ProxyGuard Auditor 1.0.1 (build ${{ github.run_number }})
+          tag_name: v1.1.0-build${{ github.run_number }}
+          name: ProxyGuard Auditor 1.1.0 (build ${{ github.run_number }})
           body: One APK for every phone with Android 8.0 or later.
-          files: ProxyGuard-1.0.1.apk*
+          files: ProxyGuard-1.1.0.apk*

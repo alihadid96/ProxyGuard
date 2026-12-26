@@ -41,11 +41,12 @@ class AuditTest {
         assertEquals("PASS:same", r.code(Ids.INT_CONTENT))
         assertEquals("PASS:upgraded", r.code(Ids.INT_DOWNGRADE))
         assertEquals("PASS:clean", r.code(Ids.PRIV_HEADERS))
-        assertEquals("NOT_TESTED:vpn_private", r.code(Ids.ENC_LINK))
+        assertEquals("NOT_TESTED:choose_type", r.code(Ids.ENC_LINK))
+        assertEquals("PASS:none", r.code(Ids.EXP_LOCAL)); assertEquals("PASS:closed", r.code(Ids.EXP_LAN))
         val s = score(r)
         assertEquals(100, s.value)
-        assertTrue("untested checks must lower confidence, was ${s.confidence}", s.confidence < 70)
-        assertEquals(45, s.testedWeight)
+        assertTrue("untested checks must lower confidence, was ${s.confidence}", s.confidence < 80)
+        assertEquals(50, s.testedWeight)
     }
 
     @Test fun `IPv6 going around the VPN is caught and capped at 50`() {
@@ -105,13 +106,14 @@ class AuditTest {
         val web = FakeWeb(EXIT); val tls = FakeWeb(EXIT, TestCert.good)
         val r = audit(FakePlatform(vpn, FakeNet(web, tls), home, null), AuditOptions(external = false))
         assertTrue(web.seen.isEmpty() && tls.seen.isEmpty())
+        assertTrue(r.values.filter { it.category == Category.VISIBILITY }.none { it.status == Status.PASS && it.checkId != Ids.VIS_MTU })
         assertEquals("PASS:full", r.code(Ids.LEAK_ROUTES)); assertEquals("NOT_TESTED:external_off", r.code(Ids.LEAK_V4))
     }
 
     @Test fun `no internet gives no score instead of a good one`() {
         val r = audit(FakePlatform(vpn.copy(kind = ConnectionKind.VPN), FakeNet(null, null), null, null))
         assertEquals("NOT_TESTED:no_answer", r.code(Ids.LEAK_V6))
-        assertTrue(r.values.filter { it.status == Status.PASS }.all { it.checkId in setOf(Ids.LEAK_ROUTES, Ids.LEAK_DNS_CONFIG) || it.checkId == Ids.LEAK_DNS })
+        assertTrue(r.values.filter { it.status == Status.PASS }.all { it.checkId in setOf(Ids.LEAK_ROUTES, Ids.LEAK_DNS_CONFIG, Ids.EXP_LOCAL, Ids.EXP_LAN) || it.checkId == Ids.LEAK_DNS })
     }
 
     @Test fun `cancel stops at once even while a server hangs`() = runBlocking {
@@ -188,16 +190,20 @@ class AuditTest {
     }
 
     @Test fun `every outcome in the code has wording in both languages`() {
-        val f = listOf("src/main/kotlin/com/proxyguard/core/Checks.kt", "core/src/main/kotlin/com/proxyguard/core/Checks.kt").map { java.io.File(it) }.first { it.exists() }
-        val ids = Regex("""const val (\w+) = "([^"]+)"""").findAll(f.readText()).associate { it.groupValues[1] to it.groupValues[2] }
+        val dir = listOf("src/main/kotlin/com/proxyguard/core", "core/src/main/kotlin/com/proxyguard/core").map { java.io.File(it) }.first { it.exists() }
+        val all = listOf("Checks.kt", "ServerChecks.kt", "VisibilityChecks.kt").associateWith { java.io.File(dir, it).readText() }
+        val ids = Regex("""const val (\w+) = "([^"]+)"""").findAll(all.getValue("Checks.kt")).associate { it.groupValues[1] to it.groupValues[2] }
+        val helpers = mapOf("Check.vpnMethod" to Ids.AUTH_METHOD, "Check.vpnAnonymous" to Ids.AUTH_ANON)
         var n = 0
-        f.readText().split("Check(Ids.").drop(1).forEach { part ->
-            val id = ids.getValue(part.substringBefore(','))
+        val parts = all.values.flatMap { t -> t.split(Regex("(?=Check\\(Ids\\.)|(?=suspend fun Check\\.)")).drop(1) }
+        parts.forEach { part ->
+            val id = if (part.startsWith("Check(")) ids.getValue(part.removePrefix("Check(Ids.").substringBefore(',')) else helpers.getValue(part.removePrefix("suspend fun ").substringBefore('('))
             Regex("""\b(?:pass|warn|fail|nt)\((?:if \([^"]*\) )?"(\w+)"(?: else "(\w+)")?""").findAll(part).flatMap { it.groupValues.drop(1) }.filter { it.isNotEmpty() }.forEach { code ->
                 for (l in Lang.entries) { val t = Texts.find(id, code, l); assertTrue("$id.$code $l", t != null && t.title.isNotBlank() && t.meaning.isNotBlank()); n++ }
             }
         }
-        assertTrue("found only $n", n > 120)
+        assertEquals(allChecks.map { it.id }.toSet(), ids.values.toSet())
+        assertTrue("found only $n", n > 230)
         assertNull(Texts.find(Ids.LEAK_V4, "no_such_code", Lang.EN))
     }
 }

@@ -45,6 +45,11 @@ object Ip {
         else (b[0] and 0xfe) == 0xfc // unique local
     }
 
+    /** The form DNS lists use: 1.2.3.4 becomes 4.3.2.1, and IPv6 is spelled out digit by digit. */
+    fun reversed(a: InetAddress): String =
+        if (a is Inet4Address) a.address.reversed().joinToString(".") { (it.toInt() and 0xff).toString() }
+        else a.address.joinToString("") { "%02x".format(it) }.reversed().toList().joinToString(".")
+
     fun mask(a: InetAddress): String = when (a) {
         is Inet4Address -> a.hostAddress!!.split('.').let { "${it[0]}.${it[1]}.x.x" }
         else -> a.address.take(4).chunked(2).joinToString(":") { (h, l) ->

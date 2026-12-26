@@ -29,6 +29,18 @@ object Texts {
         Ids.AUTH_DUMMY to ("Made-up login" to "تسجيل دخول وهمي"),
         Ids.EXP_PRIVATE to ("Access to private addresses" to "الوصول إلى العناوين الخاصة"),
         Ids.EXP_PORTS to ("Allowed ports" to "المنافذ المسموح بها"),
+        Ids.EXP_LOCAL to ("Proxy port on this phone" to "منفذ بروكسي على هذا الهاتف"),
+        Ids.EXP_LAN to ("Access from the same Wi-Fi" to "الوصول من شبكة Wi-Fi نفسها"),
+        Ids.EXP_SERVER to ("Open ports on the server" to "المنافذ المفتوحة على الخادم"),
+        Ids.VIS_NETWORK to ("Address and provider" to "العنوان والمزود"),
+        Ids.VIS_HOSTNAME to ("Host name" to "اسم المضيف"),
+        Ids.VIS_BLACKLIST to ("Blacklists" to "القوائم السوداء"),
+        Ids.VIS_TIMEZONE to ("Time zone" to "المنطقة الزمنية"),
+        Ids.VIS_LANGUAGE to ("Language" to "اللغة"),
+        Ids.VIS_DNS to ("DNS country" to "بلد خادم DNS"),
+        Ids.VIS_LATENCY to ("Delay pattern" to "نمط التأخير"),
+        Ids.VIS_QUIC to ("HTTP/3 support" to "دعم HTTP/3"),
+        Ids.VIS_MTU to ("Packet size" to "حجم الحزم"),
     )
 
     fun name(checkId: String, lang: Lang): String = names.getValue(checkId).let { if (lang == Lang.AR) it.second else it.first }
@@ -107,7 +119,6 @@ object Texts {
         t("leak.bypass.app_choice", "Apps may ignore the proxy", "A Wi-Fi proxy is only a suggestion. Browsers follow it, but any app may connect directly and show your real address.",
             "Use a VPN if you need every app covered.",
             "قد تتجاهل التطبيقات البروكسي", "بروكسي Wi-Fi مجرد اقتراح: تلتزم به المتصفحات، لكن أي تطبيق قد يتصل مباشرة ويُظهر عنوانك الحقيقي.", "استخدم VPN إذا أردت تغطية جميع التطبيقات.")
-        t("leak.bypass.no_other_network", "", "Android did not show another network to test with.", "", "", "لم يُظهر أندرويد شبكة أخرى لإجراء الاختبار.", "")
         t("leak.drop.manual", "", "Testing this would cut your connection, so the app does not do it for you.",
             "Turn on \"Always-on VPN\" and \"Block connections without VPN\" in Android Settings. Then switch the VPN off for a moment: web pages should stop loading.",
             "", "اختبار ذلك يقطع اتصالك، لذلك لا يجريه التطبيق تلقائيًا.",
@@ -199,8 +210,101 @@ object Texts {
             "خوادم الاختبار الخارجية متوقفة في الإعدادات.", "فعّل الفحوص الخارجية في الإعدادات ثم أعد الفحص.")
         reason("proxy_login", "The proxy asks for a login. This app never asks for yours, so it cannot test past that point.", "",
             "يطلب البروكسي تسجيل الدخول. هذا التطبيق لا يطلب بياناتك أبدًا، فلا يستطيع الفحص بعد هذه النقطة.", "")
-        reason("vpn_private", "Android does not let one app see how another app's VPN is encrypted or how it logs in.", "Ask your provider which protocol it uses. WireGuard, and OpenVPN with AES-GCM, are good choices.",
-            "لا يسمح أندرويد لتطبيق بمعرفة كيفية تشفير VPN في تطبيق آخر أو طريقة تسجيله.", "اسأل مزودك عن البروتوكول المستخدم. WireGuard و OpenVPN مع AES-GCM خياران جيدان.")
+        reason("no_other_network", "Android did not show another network to test with.", "",
+            "لم يُظهر أندرويد شبكة أخرى لإجراء الاختبار.", "")
+        reason("choose_type", "Android hides how another app's VPN works, so the app needs you to pick the connection type.",
+            "Test again and pick the type under \"Your connection type\". Your VPN app shows it next to the server name.",
+            "يخفي أندرويد طريقة عمل VPN في تطبيق آخر، لذلك يحتاج التطبيق إلى أن تختار نوع الاتصال.", "أعد الفحص واختر النوع من «نوع اتصالك». ستجده في تطبيق VPN بجانب اسم الخادم.")
+        reason("needs_address", "This check talks to the server directly, so it needs the server's address and port.",
+            "Test again and add the server address and port. Never add a password; the app does not need one.",
+            "يتصل هذا الفحص بالخادم مباشرة، لذلك يحتاج إلى عنوان الخادم والمنفذ.", "أعد الفحص وأضف عنوان الخادم والمنفذ. لا تضف كلمة مرور، فالتطبيق لا يحتاجها.")
+        reason("server_silent", "The server did not answer in the expected way at that address.", "Check the address, the port and the connection type, then test again.",
+            "لم يُجب الخادم بالشكل المتوقع على هذا العنوان.", "تحقق من العنوان والمنفذ ونوع الاتصال ثم أعد الفحص.")
+        reason("ask_cipher", "This type can be set up with strong or weak encryption, and only its config shows which.",
+            "Ask your provider which cipher is used. AES-GCM and ChaCha20-Poly1305 are strong. BF-CBC, DES, RC4 and \"none\" are not.",
+            "يمكن إعداد هذا النوع بتشفير قوي أو ضعيف، ولا يظهر ذلك إلا في ملف الإعداد.", "اسأل مزودك عن خوارزمية التشفير. AES-GCM و ChaCha20-Poly1305 قويتان، أما BF-CBC و DES و RC4 و none فلا.")
+        reason("tunnel_answers", "Your VPN app answers every connection itself, so open and closed ports look the same from this phone.",
+            "To check the server's ports, run the test from another network without the VPN.",
+            "يجيب تطبيق VPN بنفسه عن كل اتصال، فتبدو المنافذ المفتوحة والمغلقة متشابهة من هذا الهاتف.", "لفحص منافذ الخادم أجرِ الفحص من شبكة أخرى دون VPN.")
+
+        t("encryption.link.strong_type", "This connection type encrypts your traffic", "The type you picked always encrypts traffic between the phone and the server. The app cannot see the tunnel itself, so this rests on your choice.", "",
+            "هذا النوع من الاتصال يشفّر حركتك", "النوع الذي اخترته يشفّر الحركة دائمًا بين الهاتف والخادم. لا يستطيع التطبيق رؤية النفق نفسه، لذلك تعتمد النتيجة على اختيارك.", "")
+        t("encryption.link.tls_told", "This connection type uses TLS", "TLS encrypts traffic between the phone and the server. Add the server address to test it for real.", "",
+            "هذا النوع من الاتصال يستخدم TLS", "يشفّر TLS الحركة بين الهاتف والخادم. أضف عنوان الخادم لفحصه فعليًا.", "")
+        t("encryption.link.tls_seen", "The server uses TLS", "The app reached your server and it answered with TLS, so traffic to it is encrypted.", "",
+            "يستخدم الخادم TLS", "وصل التطبيق إلى خادمك وأجاب باستخدام TLS، أي أن الحركة إليه مشفرة.", "")
+        t("encryption.link.tls_missing", "The server does not answer with TLS", "You picked a TLS type, but the server did not speak TLS on that port. Traffic may not be encrypted.",
+            "Check the port. If it is right, turn on TLS on the server and in your VPN app.",
+            "لا يجيب الخادم باستخدام TLS", "اخترت نوعًا يستخدم TLS لكن الخادم لم يستخدمه على هذا المنفذ. قد لا تكون الحركة مشفرة.", "تحقق من المنفذ. إن كان صحيحًا ففعّل TLS على الخادم وفي تطبيق VPN.")
+        t("encryption.link.weak_type", "This connection type is outdated", "VMess without TLS uses its own older encryption and is easy to recognise. L2TP encrypts only when IPsec is added.",
+            "Move to WireGuard, VLESS with REALITY, or any type with TLS.",
+            "هذا النوع من الاتصال قديم", "يستخدم VMess دون TLS تشفيرًا خاصًا أقدم ويسهل التعرف عليه. أما L2TP فلا يشفّر إلا مع IPsec.", "انتقل إلى WireGuard أو VLESS مع REALITY أو أي نوع يستخدم TLS.")
+        t("encryption.link.plain_type", "This connection type does not encrypt", "The type you picked sends traffic to the server without encryption. Your network can see which sites you open, and everything on sites without HTTPS.",
+            "Move to WireGuard, VLESS with REALITY, or any type with TLS.",
+            "هذا النوع من الاتصال لا يشفّر", "النوع الذي اخترته يرسل الحركة إلى الخادم دون تشفير. تستطيع شبكتك رؤية المواقع التي تفتحها وكل محتوى المواقع التي لا تستخدم HTTPS.", "انتقل إلى WireGuard أو VLESS مع REALITY أو أي نوع يستخدم TLS.")
+        t("encryption.link.pptp", "PPTP is broken", "PPTP encryption can be opened with known tools. Treat it as no protection.", "Stop using PPTP. Move to WireGuard, OpenVPN or IKEv2.",
+            "بروتوكول PPTP مكسور", "يمكن فك تشفير PPTP بأدوات معروفة. اعتبره دون حماية.", "توقف عن استخدام PPTP وانتقل إلى WireGuard أو OpenVPN أو IKEv2.")
+        t("encryption.strength.modern", "The encryption is modern", "This type has no weak settings to choose: it always uses current encryption with fresh keys.", "",
+            "التشفير حديث", "لا توجد في هذا النوع إعدادات ضعيفة: يستخدم دائمًا تشفيرًا حديثًا بمفاتيح متجددة.", "")
+        t("encryption.strength.tls_good", "The server's TLS is strong", "The certificate is genuine and the keys change for each connection, so recorded traffic cannot be opened later.", "",
+            "إعداد TLS على الخادم قوي", "الشهادة أصلية والمفاتيح تتغير في كل اتصال، فلا يمكن فك حركة مسجّلة لاحقًا.", "")
+        t("encryption.strength.no_forward_secrecy", "Recorded traffic could be opened later", "The server uses one long-term key. Whoever gets it can open traffic recorded earlier.", "Turn on TLS 1.3 on the server, or allow only ECDHE ciphers.",
+            "قد تُفك حركة مسجّلة لاحقًا", "يستخدم الخادم مفتاحًا واحدًا طويل الأمد، ومن يحصل عليه يستطيع فك حركة سُجّلت سابقًا.", "فعّل TLS 1.3 على الخادم أو اسمح بخوارزميات ECDHE فقط.")
+        t("encryption.strength.bad_certificate", "The server's certificate is not trusted", "Android does not trust the certificate, so someone could stand between you and the server. Apps that connect anyway have certificate checks turned off.",
+            "Install a genuine certificate, for example from Let's Encrypt, and turn off \"allow insecure\" in the VPN app.",
+            "شهادة الخادم غير موثوقة", "لا يثق أندرويد بهذه الشهادة، فقد يقف شخص بينك وبين الخادم. التطبيقات التي تتصل رغم ذلك عُطّل فيها التحقق من الشهادة.", "ثبّت شهادة أصلية، من Let's Encrypt مثلًا، وأوقف خيار allowInsecure في تطبيق VPN.")
+        t("auth.method.keys", "The login uses keys", "This type proves who you are with keys, which are not sent over the network.", "", "يستخدم تسجيل الدخول مفاتيح", "يثبت هذا النوع هويتك بمفاتيح لا تُرسل عبر الشبكة.", "")
+        t("auth.method.inside", "The login is protected", "Your ID or password travels inside encryption, so others on the network cannot read it.", "", "تسجيل الدخول محمي", "ينتقل المعرّف أو كلمة المرور داخل التشفير، فلا يستطيع الآخرون على الشبكة قراءته.", "")
+        t("auth.method.shared_key", "The login may use a shared key", "Many L2TP services give all customers the same key. Anyone who has it can pretend to be the server.", "Ask for a certificate or your own key, or move to IKEv2 or WireGuard.",
+            "قد يستخدم تسجيل الدخول مفتاحًا مشتركًا", "تعطي خدمات L2TP كثيرة المفتاح نفسه لجميع العملاء، ومن يملكه يستطيع انتحال الخادم.", "اطلب شهادة أو مفتاحًا خاصًا بك، أو انتقل إلى IKEv2 أو WireGuard.")
+        t("auth.method.readable", "The login can be read on the network", "This type sends the ID or password without encryption. Anyone on the way can copy it and use your service.", "Move to a type with encryption. Until then, avoid shared Wi-Fi.",
+            "يمكن قراءة تسجيل الدخول على الشبكة", "يرسل هذا النوع المعرّف أو كلمة المرور دون تشفير، فيستطيع أي شخص في الطريق نسخه واستخدام خدمتك.", "انتقل إلى نوع مشفّر. وحتى ذلك الحين تجنب شبكات Wi-Fi المشتركة.")
+        t("auth.method.broken", "The PPTP login can be cracked", "A recorded PPTP login reveals the password with known tools.", "Stop using PPTP, and change that password anywhere else you use it.",
+            "يمكن كسر تسجيل دخول PPTP", "يكشف تسجيل دخول PPTP المسجَّل كلمة المرور بأدوات معروفة.", "توقف عن استخدام PPTP وغيّر كلمة المرور هذه أينما استخدمتها.")
+        t("auth.anonymous.open_inside", "The server lets you in without a login from inside", "It accepted a connection without a login, but the test came from inside the VPN. The server may treat outsiders differently.", "Test again from another network. If it still answers, require a login.",
+            "يقبلك الخادم دون تسجيل دخول من الداخل", "قبل اتصالًا دون تسجيل دخول، لكن الفحص جاء من داخل VPN. قد يعامل الخادم الغرباء بشكل مختلف.", "أعد الفحص من شبكة أخرى. إن أجاب أيضًا فاطلب تسجيل الدخول.")
+        t("exposure.local_proxy.none", "No open proxy port on this phone", "The default ports of common VPN apps are closed to other apps.", "", "لا يوجد منفذ بروكسي مفتوح على الهاتف", "المنافذ الافتراضية لتطبيقات VPN الشائعة مغلقة أمام التطبيقات الأخرى.", "")
+        t("exposure.local_proxy.protected", "The proxy port on this phone asks for a login", "Other apps can see the port but cannot use it without the password.", "", "منفذ البروكسي على الهاتف يطلب تسجيل دخول", "تستطيع التطبيقات الأخرى رؤية المنفذ لكنها لا تستطيع استخدامه دون كلمة المرور.", "")
+        t("exposure.local_proxy.open", "Any app on this phone can use your proxy", "Your VPN app opened a proxy port without a password. Any other app can use it, even one you left out of the VPN, and can learn your server's address.",
+            "In your VPN app's settings, set a username and password for the local SOCKS or mixed port, or turn it off. In v2rayNG and similar apps, look under Settings for the local proxy port.",
+            "يستطيع أي تطبيق على الهاتف استخدام البروكسي", "فتح تطبيق VPN منفذ بروكسي دون كلمة مرور. يستطيع أي تطبيق آخر استخدامه، حتى الذي استثنيته من VPN، ومعرفة عنوان خادمك.",
+            "من إعدادات تطبيق VPN ضع اسم مستخدم وكلمة مرور لمنفذ SOCKS أو المنفذ المختلط المحلي، أو أوقفه. في v2rayNG والتطبيقات المشابهة ابحث في الإعدادات عن منفذ البروكسي المحلي.")
+        t("exposure.local_network.closed", "Others on your Wi-Fi cannot use your proxy", "No open proxy port was found on this phone's network address.", "", "لا يستطيع الآخرون على شبكتك استخدام البروكسي", "لم يُعثر على منفذ بروكسي مفتوح على عنوان الهاتف في الشبكة.", "")
+        t("exposure.local_network.open", "Others on your Wi-Fi can use your proxy", "The proxy port also answers on the network. Anyone on the same Wi-Fi can use your service through this phone.", "In your VPN app, turn off \"Allow connections from LAN\", or set a password for the port.",
+            "يستطيع الآخرون على شبكتك استخدام البروكسي", "يجيب منفذ البروكسي على الشبكة أيضًا، فيستطيع أي شخص على شبكة Wi-Fi نفسها استخدام خدمتك عبر هذا الهاتف.", "أوقف في تطبيق VPN خيار «السماح بالاتصالات من الشبكة المحلية» أو ضع كلمة مرور للمنفذ.")
+        t("exposure.server_ports.closed", "No risky ports are open on the server", "None of the ten ports tested answered. Other ports were not tested.", "", "لا توجد منافذ خطرة مفتوحة على الخادم", "لم يُجب أي من المنافذ العشرة المختبَرة. لم تُختبر منافذ أخرى.", "")
+        t("exposure.server_ports.some", "The server shows extra services", "Ports often used by proxies or file transfer are open. Websites that check for them can tell the address is a proxy.", "Close the ports you do not need in the server's firewall.",
+            "يُظهر الخادم خدمات إضافية", "توجد منافذ مفتوحة تستخدمها عادة البروكسيات أو نقل الملفات. تستطيع المواقع التي تفحصها معرفة أن العنوان بروكسي.", "أغلق المنافذ التي لا تحتاجها في جدار حماية الخادم.")
+        t("exposure.server_ports.risky", "The server shows risky services", "A database, remote control or admin panel port answers. Attackers look for these first.", "Close these ports in the server's firewall, or allow only your own address. Reach them through SSH or the VPN instead.",
+            "يُظهر الخادم خدمات خطرة", "يجيب منفذ قاعدة بيانات أو تحكم عن بعد أو لوحة إدارة، وهي أول ما يبحث عنه المهاجمون.", "أغلق هذه المنافذ في جدار حماية الخادم أو اسمح لعنوانك فقط، واستخدمها عبر SSH أو VPN.")
+
+        t("seen.network.hosting", "Your address belongs to a hosting company", "Home and mobile users do not have such addresses, so websites can tell this is a VPN or proxy.", "Only an address from a home or mobile provider looks ordinary. It does not make the connection safer.",
+            "عنوانك تابع لشركة استضافة", "لا يملك مستخدمو المنازل والهواتف عناوين كهذه، فتعرف المواقع أن هذا VPN أو بروكسي.", "لا يبدو عاديًا إلا عنوان من مزود منزلي أو شركة هاتف، لكنه لا يجعل الاتصال أكثر أمانًا.")
+        t("seen.network.ordinary", "Your address is not on our list of hosting companies", "It looks like an ordinary provider. Paid databases know more networks and may disagree.", "", "عنوانك ليس ضمن شركات الاستضافة المعروفة لدينا", "يبدو كمزود عادي. تعرف قواعد البيانات المدفوعة شبكات أكثر وقد تختلف نتيجتها.", "")
+        t("seen.hostname.server", "The host name looks like a server", "The name behind your address contains words that servers use.", "Change the reverse DNS name in your server provider's control panel.",
+            "اسم المضيف يبدو كخادم", "يحتوي الاسم المرتبط بعنوانك على كلمات تستخدمها الخوادم.", "غيّر اسم DNS العكسي من لوحة تحكم مزود الخادم.")
+        t("seen.hostname.ordinary", "The host name looks ordinary", "The name behind your address does not point to a server or VPN.", "", "اسم المضيف يبدو عاديًا", "لا يشير الاسم المرتبط بعنوانك إلى خادم أو VPN.", "")
+        t("seen.hostname.none", "The address has no host name", "This is common and says little.", "", "لا يوجد اسم مضيف للعنوان", "هذا شائع ولا يدل على الكثير.", "")
+        t("seen.blacklist.listed", "Your address is on a blacklist", "Someone used this address for spam or attacks. Some sites may block you or show more captchas.", "Change to another server, or ask the list to remove the address if it is yours.",
+            "عنوانك على قائمة سوداء", "استخدم أحدهم هذا العنوان لإرسال رسائل مزعجة أو لهجمات. قد تحظرك بعض المواقع أو تُظهر اختبارات أكثر.", "انتقل إلى خادم آخر، أو اطلب من القائمة إزالة العنوان إن كان لك.")
+        t("seen.blacklist.clean", "Your address is not on the blacklists that answered", "Only lists that proved they were working were counted.", "", "عنوانك ليس على القوائم السوداء التي أجابت", "احتُسبت فقط القوائم التي ثبت أنها تعمل.", "")
+        t("seen.timezone.match", "The time zone matches", "Your phone's clock fits the place of your address.", "", "المنطقة الزمنية متطابقة", "ساعة هاتفك تناسب مكان العنوان.", "")
+        t("seen.timezone.differs", "The time zone does not match", "A website can read your phone's time zone and see that it does not fit the address.", "Pick a server in your own time zone, or set the phone's time zone by hand while you use the VPN.",
+            "المنطقة الزمنية غير متطابقة", "تستطيع المواقع قراءة منطقة هاتفك الزمنية وملاحظة أنها لا تناسب العنوان.", "اختر خادمًا في منطقتك الزمنية، أو اضبط المنطقة يدويًا أثناء استخدام VPN.")
+        t("seen.language.match", "The language does not stand out", "Your phone's language is common for the country of your address.", "", "اللغة لا تلفت الانتباه", "لغة هاتفك شائعة في بلد العنوان.", "")
+        t("seen.language.differs", "The language stands out", "Your phone's language is unusual for the country of your address. Many travellers and migrants have the same mismatch, so this is a weak sign.", "",
+            "اللغة تلفت الانتباه", "لغة هاتفك غير معتادة في بلد العنوان. هذا حال كثير من المسافرين والمهاجرين، فهي علامة ضعيفة.", "")
+        t("seen.dns_country.match", "DNS is in the same country", "The DNS server and your address are in the same country.", "", "خادم DNS في البلد نفسه", "خادم DNS وعنوانك في البلد نفسه.", "")
+        t("seen.dns_country.differs", "DNS is in another country", "Websites can see that your DNS server and your address are in different countries.", "Use the DNS server of your VPN, in the same country as the VPN server.",
+            "خادم DNS في بلد آخر", "تستطيع المواقع ملاحظة أن خادم DNS وعنوانك في بلدين مختلفين.", "استخدم خادم DNS الخاص بالـ VPN وفي بلد الخادم نفسه.")
+        t("seen.latency.gap", "The delay looks like a proxy", "Connections open much faster than answers arrive. A website sees the reverse side of this gap and can tell that something stands between you and it. Some mobile networks cause it too.", "This comes with proxy types such as VLESS, Shadowsocks and SOCKS. WireGuard does not have it. A server closer to you makes the gap smaller.",
+            "التأخير يشبه البروكسي", "تُفتح الاتصالات أسرع بكثير من وصول الردود. يرى الموقع الجانب الآخر من هذا الفرق فيعرف أن هناك وسيطًا بينك وبينه. بعض شبكات الهاتف تسبب ذلك أيضًا.", "يرافق هذا أنواع البروكسي مثل VLESS و Shadowsocks و SOCKS، ولا يحدث في WireGuard. كلما كان الخادم أقرب إليك صغر الفرق.")
+        t("seen.latency.even", "The delay does not give a proxy away", "Opening a connection takes as long as an answer. This is measured from the phone; a website can measure more exactly.", "", "التأخير لا يكشف بروكسي", "يستغرق فتح الاتصال وقت وصول الرد نفسه. قيس هذا من الهاتف، وتستطيع المواقع قياسه بدقة أكبر.", "")
+        t("seen.http3.works", "HTTP/3 works", "Your connection carries the newest web protocol, as ordinary connections do.", "", "بروتوكول HTTP/3 يعمل", "ينقل اتصالك أحدث بروتوكولات الويب كالاتصالات العادية.", "")
+        t("seen.http3.not_carried", "HTTP/3 does not work", "Most ordinary connections carry HTTP/3. Its absence is a weak sign of a proxy.", "Turn on UDP in your VPN app and on the server.", "بروتوكول HTTP/3 لا يعمل", "تنقل معظم الاتصالات العادية HTTP/3، وغيابه علامة ضعيفة على البروكسي.", "فعّل UDP في تطبيق VPN وعلى الخادم.")
+        t("seen.packet_size.tunnel", "Packets are smaller than usual", "Tunnels leave less room in each packet. With WireGuard and OpenVPN, websites can notice this.", "Raising the size can break the connection, so leave it unless your provider says otherwise.",
+            "الحزم أصغر من المعتاد", "تترك الأنفاق مساحة أقل في كل حزمة. مع WireGuard و OpenVPN تستطيع المواقع ملاحظة ذلك.", "قد يؤدي تكبير الحجم إلى تعطل الاتصال، فاتركه ما لم يطلب مزودك غير ذلك.")
+        t("seen.packet_size.ordinary", "Packet size looks ordinary", "The tunnel does not shrink packets on this phone.", "", "حجم الحزم يبدو عاديًا", "لا يصغّر النفق الحزم على هذا الهاتف.", "")
         reason("no_webview", "The web page test could not run on this phone.", "Update Android System WebView, then test again.",
             "تعذر تشغيل اختبار صفحة الويب على هذا الهاتف.", "حدّث Android System WebView ثم أعد الفحص.")
         reason("needs_permission", "This probe runs only when you confirm that you own the proxy or may test it.", "Tick the permission box before the test if it applies to you.",
@@ -221,7 +325,8 @@ object Texts {
         Category.PRIVACY -> if (l == Lang.AR) "الخصوصية" else "Privacy"
         Category.ENCRYPTION -> if (l == Lang.AR) "التشفير" else "Encryption"
         Category.AUTHENTICATION -> if (l == Lang.AR) "المصادقة" else "Authentication"
-        Category.EXPOSURE -> if (l == Lang.AR) "انكشاف الخادم" else "Exposure"
+        Category.EXPOSURE -> if (l == Lang.AR) "الانكشاف" else "Exposure"
+        Category.VISIBILITY -> if (l == Lang.AR) "ما تراه المواقع" else "What websites see"
     }
     fun grade(g: Grade, l: Lang) = when (g) {
         Grade.EXCELLENT -> if (l == Lang.AR) "ممتاز" else "Excellent"
@@ -248,8 +353,26 @@ object Texts {
         Cap.TLS_INTERCEPTION -> if (l == Lang.AR) "اعتراض TLS" else "TLS interception"
         Cap.NO_ENCRYPTION -> if (l == Lang.AR) "لا يوجد تشفير" else "No encryption"
         Cap.CREDENTIALS_READABLE -> if (l == Lang.AR) "كلمة المرور قابلة للقراءة" else "Password readable in transit"
+        Cap.PPTP -> "PPTP"
         Cap.OPEN_PROXY -> if (l == Lang.AR) "بروكسي مفتوح" else "Open proxy"
     }
+    fun serverType(t: ServerType, l: Lang) = when (t) {
+        ServerType.WIREGUARD -> "WireGuard"
+        ServerType.OPENVPN -> "OpenVPN"
+        ServerType.IKEV2 -> "IKEv2 / IPsec"
+        ServerType.REALITY -> "VLESS + REALITY"
+        ServerType.TLS -> if (l == Lang.AR) "VLESS أو VMess أو Trojan مع TLS" else "VLESS, VMess or Trojan with TLS"
+        ServerType.HTTPS -> if (l == Lang.AR) "بروكسي HTTPS" else "HTTPS proxy"
+        ServerType.QUIC -> "Hysteria2 / TUIC"
+        ServerType.SHADOWSOCKS -> "Shadowsocks"
+        ServerType.VMESS -> if (l == Lang.AR) "VMess دون TLS" else "VMess without TLS"
+        ServerType.VLESS_PLAIN -> if (l == Lang.AR) "VLESS دون TLS" else "VLESS without TLS"
+        ServerType.SOCKS5 -> "SOCKS5"
+        ServerType.HTTP -> if (l == Lang.AR) "بروكسي HTTP" else "HTTP proxy"
+        ServerType.L2TP -> "L2TP"
+        ServerType.PPTP -> "PPTP"
+    }
+
     fun cannotVerify(l: Lang) = if (l == Lang.AR)
         "ما لا يمكن التحقق منه من الهاتف: ما إذا كان المزود يحتفظ بالسجلات، أو كان صادقًا، أو كان خادمه مخترقًا."
     else "Cannot be checked from a phone: whether the provider keeps logs, is honest, or has a compromised server."
