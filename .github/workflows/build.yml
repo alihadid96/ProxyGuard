@@ -45,11 +45,11 @@ jobs:
           SIGNING_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           gradle :app:assembleRelease --no-daemon --stacktrace
-          mv app/build/outputs/apk/release/app-release.apk ProxyGuard-1.1.0.apk
-          sha256sum ProxyGuard-1.1.0.apk | tee ProxyGuard-1.1.0.apk.sha256
+          mv app/build/outputs/apk/release/app-release.apk ProxyGuard-1.2.0.apk
+          sha256sum ProxyGuard-1.2.0.apk | tee ProxyGuard-1.2.0.apk.sha256
 
       - uses: actions/upload-artifact@v4
-        with: { name: ProxyGuard-1.1.0, path: "ProxyGuard-1.1.0.apk*" }
+        with: { name: ProxyGuard-1.2.0, path: "ProxyGuard-1.2.0.apk*" }
 
   emulator:
     runs-on: ubuntu-latest
@@ -91,11 +91,11 @@ jobs:
     permissions: { contents: write }
     steps:
       - uses: actions/download-artifact@v4
-        with: { name: ProxyGuard-1.1.0 }
+        with: { name: ProxyGuard-1.2.0 }
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.1.0-build${{ github.run_number }}
-          name: ProxyGuard Auditor 1.1.0 (build ${{ github.run_number }})
+          tag_name: v1.2.0-build${{ github.run_number }}
+          name: ProxyGuard Auditor 1.2.0 (build ${{ github.run_number }})
           body: One APK for every phone with Android 8.0 or later.
-          files: ProxyGuard-1.1.0.apk*
+          files: ProxyGuard-1.2.0.apk*

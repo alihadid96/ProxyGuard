@@ -10,7 +10,7 @@ import kotlin.math.roundToInt
 
 class ScoringRules private constructor(
     val version: String,
-    val weights: Map<Category, Int>,
+    val weights: Map<TestMode, Map<Category, Int>>,
     val statusValue: Map<Status, Double>,
     val severityWeight: Map<Severity, Int>,
     val caps: Map<Cap, Int>,
@@ -22,7 +22,7 @@ class ScoringRules private constructor(
             fun obj(k: String): JsonObject = o.getValue(k).jsonObject
             return ScoringRules(
                 version = o.getValue("version").jsonPrimitive.content,
-                weights = Category.entries.associateWith { obj("weights").getValue(it.name).jsonPrimitive.int },
+                weights = TestMode.entries.associateWith { m -> obj("weights").getValue(m.name).jsonObject.let { w -> Category.entries.associateWith { w.getValue(it.name).jsonPrimitive.int } } },
                 statusValue = listOf(Status.PASS, Status.WARNING, Status.FAIL)
                     .associateWith { obj("statusValue").getValue(it.name).jsonPrimitive.double },
                 severityWeight = Severity.entries.associateWith { obj("severityWeight").getValue(it.name).jsonPrimitive.int },
@@ -49,13 +49,13 @@ private val capSources = mapOf(
 )
 
 class Scorer(private val rules: ScoringRules) {
-    fun score(results: List<CheckResult>): Score {
+    fun score(results: List<CheckResult>, mode: TestMode = TestMode.VPN): Score {
         val applicable = results.filter { it.status != Status.NOT_APPLICABLE && it.category != Category.VISIBILITY }
         val tested = applicable.filter { it.status != Status.NOT_TESTED }
 
         val categories = Category.entries.filter { it != Category.VISIBILITY }.map { c ->
             val inCat = tested.filter { it.category == c }
-            val weight = rules.weights.getValue(c)
+            val weight = rules.weights.getValue(mode).getValue(c)
             val total = inCat.sumOf { rules.severityWeight.getValue(it.severity) }
             val result = if (total == 0) null else
                 inCat.sumOf { rules.statusValue.getValue(it.status) * rules.severityWeight.getValue(it.severity) } / total

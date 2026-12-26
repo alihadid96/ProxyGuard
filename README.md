@@ -3,6 +3,17 @@
 Tests the VPN or proxy a phone is already connected to, and gives a 0 to 100% score with evidence and fixes.
 It never asks for a login or a config. Android 8.0 or later, no root, Arabic and English.
 
+## Two tests
+A VPN should carry everything. A proxy carries only what is sent to it. So each has its own checks, wording and weights (`scoring_rules.json`), and their scores are never compared with each other.
+
+| Weights | Encryption | Authentication | Leaks | Exposure | Integrity | Privacy |
+|---|---|---|---|---|---|---|
+| VPN | 30 | 20 | 25 | 5 | 10 | 10 |
+| Proxy | 25 | 25 | 20 | 15 | 10 | 5 |
+
+Android shows proxy apps such as v2rayNG as a VPN, so the customer picks VPN or Proxy once. A proxy set in Wi-Fi settings goes straight to the proxy test.
+Not faults for a proxy: no UDP through an HTTP proxy, apps that connect directly, split routes, and what happens when it drops.
+
 ## What it tests
 | Connection | Tested | Not tested |
 |---|---|---|

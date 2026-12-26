@@ -16,6 +16,7 @@ import com.proxyguard.core.Scorer
 import com.proxyguard.core.ScoringRules
 import com.proxyguard.core.ServerInfo
 import com.proxyguard.core.ServerType
+import com.proxyguard.core.TestMode
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -62,7 +63,9 @@ enum class ThemeChoice { SYSTEM, DARK, LIGHT }
 
 data class Prefs(val lang: Lang?, val theme: ThemeChoice, val external: Boolean, val ownIpCheck: String,
     /** Type and address only. There is no field for a login anywhere in the app. */
-    val server: ServerInfo?) {
+    val server: ServerInfo?,
+    /** What the customer said they use. Null until they pick, because Android cannot tell. */
+    val mode: TestMode? = null) {
     val language: Lang get() = lang ?: if (Locale.getDefault().language == "ar") Lang.AR else Lang.EN
     val endpoints: Endpoints get() = if (ownIpCheck.isEmpty()) Endpoints() else Endpoints().withOwnIpCheck(ownIpCheck)
 }
@@ -78,12 +81,13 @@ class PrefStore @Inject constructor(@ApplicationContext c: Context) {
         ThemeChoice.entries.firstOrNull { it.name == sp.getString("theme", null) } ?: ThemeChoice.SYSTEM,
         sp.getBoolean("external", true), sp.getString("own_ip", "").orEmpty(),
         ServerType.entries.firstOrNull { it.name == sp.getString("server_type", null) }?.let { ServerInfo(it, sp.getString("server_host", "").orEmpty(), sp.getInt("server_port", 0)) },
+        TestMode.entries.firstOrNull { it.name == sp.getString("mode", null) },
     )
 
     fun update(f: (Prefs) -> Prefs) {
         val p = f(state.value)
         sp.edit().putString("lang", p.lang?.name).putString("theme", p.theme.name).putBoolean("external", p.external).putString("own_ip", p.ownIpCheck)
-            .putString("server_type", p.server?.type?.name).putString("server_host", p.server?.host).putInt("server_port", p.server?.port ?: 0).apply()
+            .putString("server_type", p.server?.type?.name).putString("server_host", p.server?.host).putInt("server_port", p.server?.port ?: 0).putString("mode", p.mode?.name).apply()
         state.value = p
     }
 }

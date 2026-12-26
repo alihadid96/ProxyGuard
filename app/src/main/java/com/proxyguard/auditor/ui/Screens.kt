@@ -7,6 +7,7 @@ import android.net.Uri
 import android.provider.Settings
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -73,6 +74,7 @@ import com.proxyguard.core.ServerInfo
 import com.proxyguard.core.ServerType
 import com.proxyguard.core.Status
 import com.proxyguard.core.Ids
+import com.proxyguard.core.TestMode
 import com.proxyguard.core.Texts
 import com.proxyguard.core.allChecks
 import java.io.IOException
@@ -95,7 +97,7 @@ private fun transport(t: String) = when (t) {
 }
 
 @Composable
-private fun kindName(k: ConnectionKind) = if (k == ConnectionKind.WIFI_PROXY) tr("Wi-Fi proxy", "بروكسي Wi-Fi") else "VPN"
+private fun testName(r: AuditReport) = Texts.test(r.kind, r.mode, LocalLang.current)
 
 @Composable
 private fun time(at: Long) = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT, if (LocalLang.current == Lang.AR) Locale.forLanguageTag("ar-u-nu-latn") else Locale.ENGLISH).format(Date(at))
@@ -111,32 +113,42 @@ private fun Fact(name: String, value: String) {
 // ------------------------------------------------------------------ home
 
 @Composable
-fun HomeScreen(vm: AuditViewModel, live: Live, history: List<HistoryItem>, hasBaseline: Boolean, recording: Boolean) {
+fun HomeScreen(vm: AuditViewModel, live: Live, prefs: Prefs, history: List<HistoryItem>, hasBaseline: Boolean, recording: Boolean) {
     val c = LocalContext.current
     val s = live.snapshot
     Page(null) {
         Text("ProxyGuard Auditor", Modifier.padding(top = 16.dp), color = LocalPalette.current.accent, style = MaterialTheme.typography.titleMedium)
         when (s.kind) {
             ConnectionKind.VPN, ConnectionKind.WIFI_PROXY -> {
-                val vpn = s.kind == ConnectionKind.VPN
+                val wifi = s.kind == ConnectionKind.WIFI_PROXY
+                val mode = if (wifi) TestMode.PROXY else prefs.mode
                 LinkIcon()
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(if (vpn) tr("Your VPN is connected", "أنت متصل بشبكة VPN") else tr("Your proxy is connected", "أنت متصل ببروكسي"), style = MaterialTheme.typography.headlineLarge)
-                    Muted(if (vpn) tr("We can test it now. Your VPN stays on.", "يمكننا فحصها الآن، وسيبقى اتصالك يعمل.") else tr("We can test it now.", "يمكننا فحصه الآن."))
+                    Text(when (mode) {
+                        null -> tr("What are you connected with?", "ما نوع اتصالك؟")
+                        TestMode.VPN -> tr("Your VPN is connected", "أنت متصل بشبكة VPN")
+                        TestMode.PROXY -> tr("Your proxy is connected", "أنت متصل ببروكسي")
+                    }, style = MaterialTheme.typography.headlineLarge)
+                    Muted(if (mode == null) tr("Android shows both the same way, and each has its own test.", "يُظهر أندرويد النوعين بالطريقة نفسها، ولكل منهما فحص خاص.")
+                        else tr("We can test it now. It stays connected.", "يمكننا فحصه الآن، وسيبقى متصلًا."))
                 }
-                Column {
-                    if (vpn) {
-                        Fact(tr("Connection", "الاتصال"), tr("VPN over ", "VPN عبر ") + transport(s.transport))
-                        Fact(tr("DNS server", "خادم DNS"), ltr(s.dnsServers.firstOrNull() ?: tr("none", "لا يوجد")))
-                        Fact(tr("IPv6 through the VPN", "IPv6 عبر VPN"), if (s.hasIpv6Default) tr("Yes", "نعم") else tr("No", "لا"))
-                    } else {
+                if (!wifi) Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    ModeCard("VPN", tr("WireGuard, OpenVPN, IKEv2", "WireGuard و OpenVPN و IKEv2"), mode == TestMode.VPN, Modifier.weight(1f)) { vm.pick(TestMode.VPN) }
+                    ModeCard(tr("Proxy", "بروكسي"), tr("v2rayNG and similar: VLESS, SOCKS5, HTTP", "v2rayNG وما يشبهه: VLESS و SOCKS5 و HTTP"), mode == TestMode.PROXY, Modifier.weight(1f)) { vm.pick(TestMode.PROXY) }
+                }
+                if (mode != null) Column {
+                    if (wifi) {
                         Fact(tr("Connection", "الاتصال"), tr("Wi-Fi proxy", "بروكسي Wi-Fi"))
                         Fact(tr("Proxy address", "عنوان البروكسي"), ltr("${s.proxyHost}:${s.proxyPort}"))
+                    } else {
+                        Fact(tr("Connection", "الاتصال"), (if (mode == TestMode.VPN) tr("VPN over ", "VPN عبر ") else tr("Proxy app over ", "تطبيق بروكسي عبر ")) + transport(s.transport))
+                        Fact(tr("DNS server", "خادم DNS"), ltr(s.dnsServers.firstOrNull() ?: tr("none", "لا يوجد")))
+                        if (mode == TestMode.VPN) Fact(tr("IPv6 through the VPN", "IPv6 عبر VPN"), if (s.hasIpv6Default) tr("Yes", "نعم") else tr("No", "لا"))
                     }
                     Divide()
                 }
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Primary(tr("Test my connection", "افحص اتصالي")) { vm.go(Screen.Review) }
+                    Primary(if (mode == TestMode.PROXY) tr("Test my proxy", "افحص البروكسي") else if (mode == TestMode.VPN) tr("Test my VPN", "افحص VPN") else tr("Choose one to start", "اختر أحدهما للبدء"), enabled = mode != null) { vm.go(Screen.Review) }
                     Muted(tr("No username, password or config needed.", "لا حاجة إلى اسم مستخدم أو كلمة مرور."), Modifier.fillMaxWidth(), TextAlign.Center)
                 }
             }
@@ -179,6 +191,18 @@ fun HomeScreen(vm: AuditViewModel, live: Live, history: List<HistoryItem>, hasBa
 }
 
 @Composable
+private fun ModeCard(name: String, note: String, on: Boolean, modifier: Modifier, pick: () -> Unit) {
+    val p = LocalPalette.current
+    Column(
+        modifier.clip(RoundedCornerShape(16.dp)).background(p.surface).border(2.dp, if (on) p.accent else p.line, RoundedCornerShape(16.dp))
+            .selectable(on, role = Role.RadioButton, onClick = pick).heightIn(min = 104.dp).padding(16.dp, 14.dp), Arrangement.spacedBy(4.dp),
+    ) {
+        Text(name, color = if (on) p.accent else p.ink, style = MaterialTheme.typography.titleLarge)
+        Text(note, color = p.muted, style = MaterialTheme.typography.bodySmall)
+    }
+}
+
+@Composable
 private fun Title(title: String, text: String) = Column(Modifier.padding(top = 12.dp), Arrangement.spacedBy(8.dp)) {
     Text(title, style = MaterialTheme.typography.headlineLarge); Muted(text)
 }
@@ -215,17 +239,22 @@ fun ReviewScreen(vm: AuditViewModel, live: Live, prefs: Prefs) {
     var speed by rememberSaveable { mutableStateOf(false) }
     var mine by rememberSaveable { mutableStateOf(false) }
     val proxy = live.snapshot.kind == ConnectionKind.WIFI_PROXY
-    Page(tr("Before we test", "قبل الفحص"), vm::back, bottom = {
+    val mode = vm.modeOf(live) ?: TestMode.VPN
+    Page(if (mode == TestMode.PROXY) tr("Proxy test", "فحص البروكسي") else tr("VPN test", "فحص VPN"), vm::back, bottom = {
         Primary(tr("Start the test", "ابدأ الفحص"), enabled = vm.canTest(live)) { vm.start(mine, speed) }
     }) {
         Heading(tr("What we check", "ما الذي نفحصه"))
-        Item(tr("Leaks", "التسريبات"), tr("Your real IP, IPv6, DNS and WebRTC", "عنوان IP الحقيقي و IPv6 و DNS و WebRTC"))
+        if (mode == TestMode.VPN) {
+            Item(tr("Does everything stay inside?", "هل تبقى كل الحركة داخل VPN؟"), tr("IP, IPv6, DNS, UDP and WebRTC leaks, and apps going around the VPN", "تسرب IP و IPv6 و DNS و UDP و WebRTC، والتفاف التطبيقات على VPN"))
+            Item(tr("Encryption and login", "التشفير وتسجيل الدخول"), tr("How strong your VPN type is", "مدى قوة نوع VPN الذي تستخدمه"))
+        } else {
+            Item(tr("Is it closed to strangers?", "هل هو مغلق أمام الغرباء؟"), tr("Use without a login, open ports, and access from other apps or your Wi-Fi", "الاستخدام دون تسجيل دخول والمنافذ المفتوحة والوصول من التطبيقات الأخرى أو شبكتك"))
+            Item(tr("Encryption and login", "التشفير وتسجيل الدخول"), tr("Whether others can read your traffic or your password", "هل يستطيع الآخرون قراءة حركتك أو كلمة مرورك"))
+            Item(tr("Are you hidden?", "هل أنت مخفي؟"), tr("Real IP, DNS and WebRTC", "عنوان IP الحقيقي و DNS و WebRTC"))
+        }
         Item(tr("Tampering", "التلاعب"), tr("Fake certificates and changed pages", "الشهادات المزيفة والصفحات المعدّلة"))
-        Item(tr("Privacy", "الخصوصية"), tr("What websites can learn about you", "ما الذي تعرفه المواقع عنك"))
-        if (proxy) Item(tr("The proxy itself", "البروكسي نفسه"), tr("Encryption, login type and open access", "التشفير ونوع تسجيل الدخول والوصول المفتوح"))
-        else Item(tr("Exposure", "الانكشاف"), tr("Whether other apps or people can use your VPN app's proxy port", "هل يستطيع تطبيق أو شخص آخر استخدام منفذ البروكسي في تطبيق VPN"))
-        Item(tr("What websites see", "ما تراه المواقع"), tr("Provider, blacklists, time zone, delay and other signs of a VPN", "المزود والقوائم السوداء والمنطقة الزمنية والتأخير وعلامات أخرى على VPN"))
-        if (!proxy) ServerPanel(vm, prefs.server)
+        Item(tr("What websites see", "ما تراه المواقع"), tr("Provider, blacklists, time zone, delay and other signs", "المزود والقوائم السوداء والمنطقة الزمنية والتأخير وعلامات أخرى"))
+        if (!proxy) ServerPanel(vm, prefs.server?.takeIf { it.type.mode == mode }, mode)
         Panel {
             Heading(tr("What this test will contact", "ما الذي سيتصل به الفحص"))
             if (!prefs.external) Muted(tr("Nothing outside your phone. Most checks will be marked Not tested.", "لا شيء خارج هاتفك. ستظهر معظم الفحوص «لم يُختبر»."))
@@ -244,8 +273,8 @@ fun ReviewScreen(vm: AuditViewModel, live: Live, prefs: Prefs) {
                 if (speed) Host(host(e.download), tr("Speed", "السرعة"))
             }
         }
-        if (!proxy && prefs.external) Muted(tr("One check tries to connect outside the VPN on purpose. If your VPN allows that, the first server above sees your real address once.",
-            "يحاول أحد الفحوص الاتصال خارج VPN عن قصد. إن سمح VPN بذلك فسيرى الخادم الأول أعلاه عنوانك الحقيقي مرة واحدة."))
+        if (!proxy && prefs.external) Muted(tr("One check tries to connect directly on purpose, to learn your normal address. If Android allows that, the first server above sees your real address once.",
+            "يحاول أحد الفحوص الاتصال مباشرة عن قصد لمعرفة عنوانك المعتاد. إن سمح أندرويد بذلك فسيرى الخادم الأول أعلاه عنوانك الحقيقي مرة واحدة."))
         if (proxy) Tick(tr("I own this proxy or may test it", "أملك هذا البروكسي أو يحق لي فحصه"),
             tr("Adds one made-up login and four gentle access probes.", "يضيف محاولة دخول وهمية واحدة وأربع محاولات وصول خفيفة."), mine) { mine = it }
         else if (prefs.external) Tick(tr("I own this server or may test it", "أملك هذا الخادم أو يحق لي فحصه"),
@@ -256,25 +285,26 @@ fun ReviewScreen(vm: AuditViewModel, live: Live, prefs: Prefs) {
 
 /** One tap fills in what Android hides. There is deliberately no field for a login. */
 @Composable
-private fun ServerPanel(vm: AuditViewModel, s: ServerInfo?) {
+private fun ServerPanel(vm: AuditViewModel, s: ServerInfo?, mode: TestMode) {
     val l = LocalLang.current
+    val title = if (mode == TestMode.PROXY) tr("Your proxy type", "نوع البروكسي") else tr("Your connection type", "نوع اتصالك")
     var choosing by remember { mutableStateOf(false) }
     var host by rememberSaveable { mutableStateOf(s?.host.orEmpty()) }
     var port by rememberSaveable { mutableStateOf(s?.port?.takeIf { it > 0 }?.toString().orEmpty()) }
     fun save(type: ServerType?, h: String, p: String) = vm.update { q -> q.copy(server = type?.let { ServerInfo(it, h, p.toIntOrNull()?.takeIf { n -> n in 1..65535 } ?: 0) }) }
     if (choosing) AlertDialog(
         onDismissRequest = { choosing = false },
-        title = { Text(tr("Your connection type", "نوع اتصالك"), style = MaterialTheme.typography.titleLarge) },
+        title = { Text(title, style = MaterialTheme.typography.titleLarge) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 Choice(tr("I don't know", "لا أعرف"), s == null) { save(null, "", ""); choosing = false }
-                ServerType.entries.forEach { t -> Choice(Texts.serverType(t, l), s?.type == t) { save(t, host, port); choosing = false } }
+                ServerType.entries.filter { it.mode == mode }.forEach { t -> Choice(Texts.serverType(t, l), s?.type == t) { save(t, host, port); choosing = false } }
             }
         },
         confirmButton = { TextButton({ choosing = false }) { Text(tr("Close", "إغلاق")) } },
     )
     Panel {
-        Heading(tr("Your connection type", "نوع اتصالك"))
+        Heading(title)
         Muted(tr("Android hides this from other apps. Pick it to test encryption and authentication.", "يخفي أندرويد ذلك عن التطبيقات الأخرى. اختره لفحص التشفير والمصادقة."))
         LinkText(s?.let { Texts.serverType(it.type, l) } ?: tr("Choose the type", "اختر النوع"), Modifier.fillMaxWidth()) { choosing = true }
         if (s != null && s.type in listOf(ServerType.TLS, ServerType.HTTPS, ServerType.SOCKS5, ServerType.HTTP)) {
@@ -352,7 +382,7 @@ fun RunningScreen(vm: AuditViewModel, p: Progress) {
 fun ResultsScreen(vm: AuditViewModel, r: AuditReport, speed: Reliability?, earlier: AuditReport?, onNotice: (Notice) -> Unit) {
     var export by remember { mutableStateOf(false) }
     if (export) ExportDialog(r, onNotice) { export = false }
-    Page(kindName(r.kind), vm::back, action = { LinkText(tr("Export", "تصدير")) { export = true } }, wide = true, bottom = {
+    Page(testName(r), vm::back, action = { LinkText(tr("Export", "تصدير")) { export = true } }, wide = true, bottom = {
         Primary(tr("Test again", "أعد الفحص")) { vm.tab(Screen.Home); vm.go(Screen.Review) }
         if (earlier != null) Secondary(tr("Compare with the test before", "قارن بالفحص السابق")) { vm.go(Screen.Compare(earlier, r)) }
     }) {
@@ -407,11 +437,13 @@ private fun Findings(vm: AuditViewModel, r: AuditReport) {
         tr("Passed", "نجحت") to all.filter { it.status == Status.PASS },
         tr("Not tested", "لم تُختبر") to all.filter { it.status == Status.NOT_TESTED },
     )
+    // Being recognised matters more to proxy users, so they see it before the full list.
+    if (r.mode == TestMode.PROXY) { Muted(Texts.proxyNote(r.kind, l)); Visibility(vm, r) }
     for ((name, list) in groups) if (list.isNotEmpty()) Column {
         Row(Modifier.padding(bottom = 8.dp)) { Heading(name, Modifier.weight(1f)); Muted("${list.size}") }
         list.forEach { c -> FindingRow(vm, c, l) }
     }
-    Visibility(vm, r)
+    if (r.mode == TestMode.VPN) Visibility(vm, r)
     if (r.phone.isNotEmpty()) Panel {
         Heading(tr("This phone, not part of the score", "هذا الهاتف، خارج النتيجة"))
         r.phone.map { Texts.phone(it, l) }.forEach { f ->
@@ -594,12 +626,15 @@ fun HistoryScreen(vm: AuditViewModel, items: List<HistoryItem>) {
     })) {
         if (items.isEmpty()) Muted(tr("Your results will appear here after the first test.", "ستظهر نتائجك هنا بعد أول فحص."))
         else {
-            if (items.size > 1) Muted(tr("Tick two tests to compare them.", "حدّد فحصين للمقارنة بينهما."))
+            if (items.size > 1) Muted(tr("Tick two tests of the same kind to compare them.", "حدّد فحصين من النوع نفسه للمقارنة بينهما."))
             items.forEach { h ->
                 val on = h.id in picked
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    if (items.size > 1) androidx.compose.material3.Checkbox(on, { picked = if (on) picked - h.id else (picked + h.id).takeLast(2) })
-                    Box(Modifier.weight(1f)) { HistoryLine(h.report, kindName(h.report.kind)) { vm.go(Screen.Results(h.report, null)) } }
+                    if (items.size > 1) androidx.compose.material3.Checkbox(on, { 
+                        // A VPN score and a proxy score use different weights, so only the same kind can be paired.
+                        picked = if (on) picked - h.id else (picked.filter { id -> items.any { it.id == id && it.report.mode == h.report.mode } } + h.id).takeLast(2)
+                    })
+                    Box(Modifier.weight(1f)) { HistoryLine(h.report, testName(h.report)) { vm.go(Screen.Results(h.report, null)) } }
                 }
             }
             Muted(tr("Only results are kept, on this phone, with IP addresses shortened.", "تُحفظ النتائج فقط على هذا الهاتف مع اختصار عناوين IP."))
@@ -616,7 +651,7 @@ fun CompareScreen(vm: AuditViewModel, a: AuditReport, b: AuditReport) {
             for (r in listOf(a, b)) Column(Modifier.weight(1f), Arrangement.spacedBy(4.dp)) {
                 Text(r.score.value?.let { ltr("$it%") } ?: "-", color = scoreColor(r.score.value), style = MaterialTheme.typography.displayLarge.copy(fontSize = MaterialTheme.typography.displayLarge.fontSize * 0.8f))
                 Text(r.score.grade?.let { Texts.grade(it, l) } ?: tr("No result", "لا نتيجة"), style = MaterialTheme.typography.titleMedium)
-                Muted(kindName(r.kind)); Muted(time(r.startedAt)); Muted(tr("Confidence ", "الثقة ") + ltr("${r.score.confidence}%"))
+                Muted(testName(r)); Muted(time(r.startedAt)); Muted(tr("Confidence ", "الثقة ") + ltr("${r.score.confidence}%"))
             }
         }
         Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {

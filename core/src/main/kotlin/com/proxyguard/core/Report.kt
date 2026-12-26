@@ -8,7 +8,7 @@ import kotlinx.serialization.json.*
 /** Storage and export. Everything here is already redacted; callers choose whether to mask addresses. */
 object Reports {
     fun toJson(r: AuditReport): String = buildJsonObject {
-        put("format", 1); put("startedAt", r.startedAt); put("kind", r.kind.name); put("transport", r.transport)
+        put("format", 1); put("startedAt", r.startedAt); put("kind", r.kind.name); put("mode", r.mode.name); put("transport", r.transport)
         put("rulesVersion", r.score.rulesVersion)
         put("score", r.score.value); put("scoreBeforeLimits", r.score.beforeCaps)
         put("grade", r.score.grade?.name); put("confidence", r.score.confidence)
@@ -38,7 +38,9 @@ object Reports {
             )
         }
         val phone = o.getValue("phone").jsonArray.map { it.jsonObject }.map { PhoneIssue(it.s("id"), it.s("code"), it.getValue("ok").jsonPrimitive.booleanOrNull) }
-        return AuditReport(o.getValue("startedAt").jsonPrimitive.long, ConnectionKind.valueOf(o.s("kind")), o.s("transport"), results, phone, scorer.score(results))
+        val kind = ConnectionKind.valueOf(o.s("kind"))
+        val mode = o["mode"]?.jsonPrimitive?.contentOrNull?.let(TestMode::valueOf) ?: if (kind == ConnectionKind.WIFI_PROXY) TestMode.PROXY else TestMode.VPN
+        return AuditReport(o.getValue("startedAt").jsonPrimitive.long, kind, o.s("transport"), results, phone, scorer.score(results, mode), mode)
     }
 
     fun esc(s: String) = s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;").replace("'", "&#39;")
@@ -64,7 +66,7 @@ object Reports {
             append("h1{font-size:1.5rem}h2{font-size:1.2rem;margin-top:2rem}h3{font-size:1rem;margin:1.4rem 0 .2rem}.n{font-size:3.5rem;font-weight:600;line-height:1}")
             append("table{border-collapse:collapse;width:100%}td,th{text-align:start;padding:.45rem 0;border-top:1px solid #CFD6E1}p{margin:.2rem 0}.m{color:#525C6D}")
             append(".FAIL{color:#AD3F0C}.WARNING{color:#7A5900}.PASS{color:#2456C4}.NOT_TESTED{color:#525C6D}code{font:.85rem/1.5 monospace;white-space:pre-wrap;overflow-wrap:anywhere}</style>")
-            append("<h1>${x("Connection test report", "تقرير فحص الاتصال")}</h1><p class=m>ProxyGuard Auditor, <bdi>$date</bdi></p>")
+            append("<h1>${x("Test report: ", "تقرير الفحص: ")}${Texts.test(r.kind, r.mode, l)}</h1><p class=m>ProxyGuard Auditor, <bdi>$date</bdi></p>")
             append("<p class=n><bdi>${s.value?.let { "$it%" } ?: "-"}</bdi></p><p>${s.grade?.let { Texts.grade(it, l) } ?: x("No result", "لا نتيجة")}. ")
             append("${x("Confidence", "مستوى الثقة")} <bdi>${s.confidence}%</bdi> (${s.testedChecks}/${s.applicableChecks})</p>")
             s.appliedCap?.let { append("<p>${x("Limited from", "خُفّضت من")} <bdi>${s.beforeCaps}%</bdi>: ${Texts.cap(it, l)}</p>") }
@@ -72,7 +74,9 @@ object Reports {
             s.categories.filter { it.applicable }.forEach {
                 append("<tr><td>${Texts.category(it.category, l)}<td><bdi>${it.result?.let { v -> "${pct(v)}% × ${it.weight}" } ?: Texts.status(Status.NOT_TESTED, l)}</bdi><td><bdi>${it.result?.let { _ -> num(it.points) } ?: ""}</bdi>")
             }
-            append("</table><h2>${x("Findings", "النتائج")}</h2>")
+            append("</table>")
+            if (r.mode == TestMode.PROXY) append("<p>${esc(Texts.proxyNote(r.kind, l))}</p>")
+            append("<h2>${x("Findings", "النتائج")}</h2>")
             sorted(r.results).forEach { c ->
                 val f = Texts.of(c, l)
                 append("<h3>${esc(f.title)}</h3><p class=${c.status.name}>${Texts.status(c.status, l)}")

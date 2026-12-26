@@ -24,6 +24,7 @@ import com.proxyguard.core.Redactor
 import com.proxyguard.core.Reliability
 import com.proxyguard.core.Reports
 import com.proxyguard.core.Scorer
+import com.proxyguard.core.TestMode
 import com.proxyguard.core.measure
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -86,11 +87,19 @@ class AuditViewModel @Inject constructor(
     fun update(f: (Prefs) -> Prefs) = store.update(f)
     fun refresh() = reader.read()
 
-    fun canTest(l: Live) = l.snapshot.kind == ConnectionKind.VPN || l.snapshot.kind == ConnectionKind.WIFI_PROXY
+    /** Null while the customer still has to say whether they use a VPN or a proxy app. */
+    fun modeOf(l: Live): TestMode? = when (l.snapshot.kind) {
+        ConnectionKind.WIFI_PROXY -> TestMode.PROXY
+        ConnectionKind.VPN -> store.prefs.value.mode
+        else -> null
+    }
+    fun pick(m: TestMode) = store.update { p -> p.copy(mode = m, server = p.server?.takeIf { it.type.mode == m }) }
+    fun canTest(l: Live) = modeOf(l) != null
 
     fun start(mayProbeProxy: Boolean, speed: Boolean) {
         val at = reader.read()
-        if (!canTest(at)) { tab(Screen.Home); return }
+        val mode = modeOf(at)
+        if (mode == null) { tab(Screen.Home); return }
         job?.cancel()
         progress.value = Progress(total = Auditor().total)
         stack.value = listOf(Screen.Home, Screen.Running)
@@ -107,7 +116,7 @@ class AuditViewModel @Inject constructor(
             val began = System.currentTimeMillis()
             val platform = AndroidPlatform(context, at)
             val p = store.prefs.value
-            val options = AuditOptions(p.external, mayProbeProxy, p.endpoints, if (at.snapshot.kind == ConnectionKind.VPN) p.server else null)
+            val options = AuditOptions(p.external, mayProbeProxy, p.endpoints, if (at.snapshot.kind == ConnectionKind.VPN) p.server else null, mode)
             val results = ArrayList<CheckResult>()
             Auditor().run(platform, options, baselines.forNetwork(at.baseNetwork)).collect { e ->
                 when (e) {
@@ -121,7 +130,7 @@ class AuditViewModel @Inject constructor(
             } else null
             watcher.cancel()
             val phone = withContext(Dispatchers.IO) { PhoneChecks.run(at) }
-            val report = AuditReport(began, at.snapshot.kind, at.snapshot.transport, results, phone, scorer.score(results))
+            val report = AuditReport(began, at.snapshot.kind, at.snapshot.transport, results, phone, scorer.score(results, mode), mode)
             val row = HistoryRow(time = began, kind = report.kind.name, score = report.score.value, confidence = report.score.confidence, json = Reports.toJson(Redactor.maskAddresses(report)))
             dao.add(row)
             stack.value = listOf(Screen.Home, Screen.Results(report, measured))
