@@ -76,7 +76,7 @@ jobs:
           target: google_apis
           profile: pixel_6
           script: |
-            gradle :app:connectedDebugAndroidTest --no-daemon --stacktrace || { adb logcat -d -b crash | grep -v CRASHPAD | grep -vE 'F crashpad' | tail -60; exit 1; }
+            gradle :app:connectedDebugAndroidTest --no-daemon --stacktrace || { adb logcat -d -b crash | grep -v CRASHPAD | grep -vE 'F crashpad' | tail -60; adb logcat -d -b main,system,events | grep -aE 'am_kill|am_crash|am_proc_died|Killing|has died|chromium. .FATAL' | tail -60; exit 1; }
             gradle :app:assembleRelease :app:assembleDebugAndroidTest --no-daemon
             python3 tools/e2e.py app/build/outputs/apk/release/app-release.apk shots app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
       - uses: actions/upload-artifact@v4
