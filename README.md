@@ -6,9 +6,18 @@ It never asks for a login or a config. Android 8.0 or later, no root, Arabic and
 ## What it tests
 | Connection | Tested | Not tested |
 |---|---|---|
-| VPN app | IPv4, IPv6, DNS, WebRTC and UDP leaks, going around the VPN, interception, changed pages, HTTPS downgrade, added headers | Encryption, login and server access, because Android hides them |
+| VPN app | IPv4, IPv6, DNS, WebRTC and UDP leaks, going around the VPN, interception, changed pages, HTTPS downgrade, added headers, open proxy ports on the phone | Encryption and login, unless the user picks the connection type, because Android hides them |
 | Wi-Fi proxy | The same where it applies, plus encryption, login type, open access and version | Anything behind the login, if the proxy asks for one |
 | Proxy inside one app, or a PAC script | Nothing. The app says why | |
+
+## Encryption, authentication and exposure on a VPN
+The user picks the connection type from a list. For TLS, HTTPS, SOCKS5 and HTTP they can add the server address and port, and the app then tests the server itself: TLS version, cipher, certificate, or access without a login. There is no field for a password.
+Results that rest on the user's choice say so in their evidence.
+
+## What websites see
+Nine checks for the signs that sites such as detectme.pro and whoer.net look for: provider, host name, blacklists, time zone, language, DNS country, delay pattern, HTTP/3 and packet size. They never change the score, because being recognised as a VPN is not a leak.
+Not possible inside an app: reading the TCP fingerprint of our own packets, which needs a server that watches the connection. The results screen links to both sites for that.
+Location comes from ipapi.is, which allows 30 lookups a day per address without a key. When it does not answer, the time zone and DNS country checks show Not tested.
 
 ## Build
 Push to `main`. GitHub Actions tests the engine, builds the APK and publishes it under Releases.
@@ -28,10 +37,10 @@ Never commit the `.jks` file.
 - `app`: Android. Reads the connection, runs WebRTC in a WebView, and holds the screens, history and export.
 - `docs/THREAT-MODEL.md`: risks, what is sent, and what cannot be known.
 
-GitHub also installs the release APK on an emulator and runs a full test through a real Squid proxy (`tools/e2e.py`).
+GitHub also installs the release APK on an emulator and runs a full test through a real Squid proxy and through a small test VPN with known faults (`tools/e2e.py`).
 
 ## Test on a real phone
-The automatic tests do not cover a real VPN, so check these by hand:
+The automatic tests do not cover a real VPN server, so check these by hand:
 1. No VPN: the app asks you to connect. Tap "Record my normal address".
 2. A full-tunnel VPN: IPv4 and DNS pass.
 3. WireGuard with `AllowedIPs = 0.0.0.0/0` on a network that has IPv6: check IPv6 against a site such as test-ipv6.com.

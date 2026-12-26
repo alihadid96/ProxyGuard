@@ -41,7 +41,7 @@ class TestCert(cn: String, san: String, args: List<String> = emptyList()) {
     }
 
     companion object {
-        private const val NAMES = "dns:www.wikipedia.org,dns:github.com,dns:www.cloudflare.com,dns:httpbin.org,dns:web.lab," +
+        private const val NAMES = "dns:www.wikipedia.org,dns:github.com,dns:www.cloudflare.com,dns:httpbin.org,dns:web.lab,dns:api.ipify.org,dns:api6.ipify.org,dns:api.ipapi.is,dns:vpn.lab," +
             "ip:1.1.1.1,ip:2606:4700:4700::1111,ip:127.0.0.1"
         val good by lazy { TestCert("Lab Trusted", NAMES) }
         val mitm by lazy { TestCert("Evil Inspection CA", NAMES) }
@@ -66,7 +66,7 @@ open class Server(private val tls: SSLContext? = null, private val handle: Serve
                     try {
                         s.soTimeout = 5000
                         val c = if (tls == null) s else tls.socketFactory.createSocket(s, null, port, true).also { (it as javax.net.ssl.SSLSocket).useClientMode = false }
-                        readReq(c.getInputStream())?.let { r -> seen += r; handle(r, c) }
+                        while (true) { val r = readReq(c.getInputStream()) ?: break; seen += r; handle(r, c); if (c.isClosed || r.line.startsWith("CONNECT")) break }
                         c.close()
                     } catch (_: Exception) {} finally { s.close() }
                 }
@@ -85,7 +85,7 @@ open class Server(private val tls: SSLContext? = null, private val handle: Serve
         }
         fun send(s: Socket, status: String, body: String = "", vararg h: String) {
             s.getOutputStream().apply {
-                write(("HTTP/1.1 $status\r\n" + h.joinToString("") { "$it\r\n" } + "Content-Length: ${body.toByteArray().size}\r\nConnection: close\r\n\r\n$body").toByteArray()); flush()
+                write(("HTTP/1.1 $status\r\n" + h.joinToString("") { "$it\r\n" } + "Content-Length: ${body.toByteArray().size}\r\n\r\n$body").toByteArray()); flush()
             }
         }
     }
@@ -95,11 +95,18 @@ open class Server(private val tls: SSLContext? = null, private val handle: Serve
 class FakeWeb(
     val ip: String, cert: TestCert? = null,
     val knownText: String = "success\n", val strip: Boolean = false, val addHeaders: Map<String, String> = emptyMap(),
+    val country: String = "DE", val dns: (String) -> String? = { null }, val places: Map<String, String> = emptyMap(),
 ) : Server(cert?.server, { r, s ->
     val path = "/" + r.target.substringAfter("://").substringAfter('/', "")
     val secure = cert != null
     when {
-        path.startsWith("/cdn-cgi/trace") -> send(s, "200 OK", "fl=1\nip=$ip\nts=1\n")
+        path.startsWith("/cdn-cgi/trace") -> send(s, "200 OK", "fl=1\nip=$ip\nts=1\nloc=$country\n")
+        path.startsWith("/dns-query") -> {
+            val n = path.substringAfter("name=").substringBefore('&'); val t = path.substringAfter("type=")
+            val a = dns("$t $n"); val code = when (t) { "A" -> 1; "PTR" -> 12; else -> 16 }
+            send(s, "200 OK", "{\"Status\":${if (a == null) 3 else 0}" + (a?.let { ",\"Answer\":[{\"type\":$code,\"data\":\"$it\"}]" } ?: "") + "}")
+        }
+        path.startsWith("/?q=") -> send(s, "200 OK", places[path.substringAfter("q=")] ?: "{}")
         path.startsWith("/generate_204") -> send(s, "204 No Content")
         path.startsWith("/success.txt") -> send(s, "200 OK", knownText)
         path.startsWith("/get") -> {
@@ -135,9 +142,18 @@ class StunServer(private val answer: String) : Closeable {
 class FakeNet(
     private val http: Server?, private val https: Server?, private val https6: Server? = null, private val stun: StunServer? = null,
     private val resolver: String = "198.51.100.53", private val proxy: Pair<Int, Server>? = null, private val blocked: Boolean = false,
+    /** Ports that answer on the phone itself or on its network address. */
+    private val phonePorts: Map<String, Int> = emptyMap(), private val quic: Boolean = false, private val answersEverything: Boolean = false,
+    private val serverPorts: Map<Int, Int> = emptyMap(),
 ) : NetPath, Closeable {
     override fun connect(address: InetAddress, port: Int, timeoutMs: Int): Socket {
         if (blocked) throw BypassBlocked(java.net.SocketException("EPERM"))
+        if (address.isLoopbackAddress || address.isSiteLocalAddress && phonePorts.isNotEmpty()) {
+            val p = phonePorts["${address.hostAddress}:$port"] ?: throw java.net.ConnectException("refused")
+            return Socket().apply { connect(InetSocketAddress("127.0.0.1", p), timeoutMs) }
+        }
+        serverPorts[port]?.let { p -> return Socket().apply { connect(InetSocketAddress("127.0.0.1", p), timeoutMs) } }
+        if (port !in setOf(80, 443) && port != proxy?.first && !answersEverything) throw java.net.ConnectException("refused")
         val to = when {
             proxy != null && port == proxy.first -> proxy.second
             address is java.net.Inet6Address -> https6
@@ -150,7 +166,10 @@ class FakeNet(
         listOf(InetAddress.getByName(if (host == Endpoints().dnsWhoami) resolver else "192.0.2.10"))
     override fun udp() = object : DatagramSocket() {
         override fun send(p: DatagramPacket) {
-            if (stun != null) { p.socketAddress = InetSocketAddress("127.0.0.1", stun.port); super.send(p) }
+            if (p.port == 443) { if (quic) { // plays a QUIC server: version 0, our IDs swapped
+                val q = p.data; val r = ByteArray(27); r[0] = 0x80.toByte(); r[5] = 8; q.copyInto(r, 6, 15, 23); r[14] = 8; q.copyInto(r, 15, 6, 14)
+                DatagramSocket().use { it.send(DatagramPacket(r, r.size, InetAddress.getByName("127.0.0.1"), localPort)) }
+            } } else if (stun != null) { p.socketAddress = InetSocketAddress("127.0.0.1", stun.port); super.send(p) }
         }
     }
     override fun close() { http?.close(); https?.close(); https6?.close(); stun?.close(); proxy?.second?.close() }
@@ -161,4 +180,16 @@ class FakePlatform(
     private val ice: List<IceCandidate>? = emptyList(), override val trust: X509TrustManager = TestCert.good.trust,
 ) : Platform {
     override suspend fun webRtc(stunHost: String, stunPort: Int) = ice
+}
+
+/** A SOCKS5 port as VPN apps open it, with or without a password. */
+class SocksDoor(private val login: Boolean) : Closeable {
+    private val ss = ServerSocket(0, 50, InetAddress.getByName("127.0.0.1")); val port = ss.localPort
+    init {
+        thread(isDaemon = true) {
+            while (true) { val s = try { ss.accept() } catch (_: Exception) { break }
+                try { s.soTimeout = 1000; val i = s.getInputStream(); if (i.read() == 5) { repeat(i.read()) { i.read() }; s.getOutputStream().write(byteArrayOf(5, if (login) -1 else 0)) } } catch (_: Exception) {} finally { s.close() } }
+        }
+    }
+    override fun close() = ss.close()
 }

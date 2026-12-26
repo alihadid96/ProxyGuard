@@ -26,7 +26,14 @@ object Redactor {
     }
 
     fun maskAddresses(r: CheckResult): CheckResult =
-        r.copy(evidence = r.evidence.map { it.copy(value = Ip.maskIn(it.value)) })
+        r.copy(evidence = r.evidence.map {
+            it.copy(value = when {
+                // Host names often spell out the address, as in static-203-0-113-24.example.net.
+                it.label == "Host name" -> it.value.replace(Regex("\\d"), "x")
+                it.label == "Server" && Ip.parse(it.value) == null -> "[hidden]"
+                else -> Ip.maskIn(it.value)
+            })
+        })
 
     fun maskAddresses(r: AuditReport): AuditReport = r.copy(results = r.results.map(::maskAddresses))
 }

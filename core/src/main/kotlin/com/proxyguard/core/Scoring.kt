@@ -44,15 +44,16 @@ private val capSources = mapOf(
     Cap.CREDENTIALS_READABLE to setOf(Ids.AUTH_METHOD),
     Cap.OPEN_PROXY to setOf(Ids.AUTH_ANON),
     Cap.TLS_INTERCEPTION to setOf(Ids.INT_TLS),
+    Cap.PPTP to setOf(Ids.ENC_LINK),
     Cap.REAL_IP_OR_DNS_LEAK to setOf(Ids.LEAK_V4, Ids.LEAK_V6, Ids.LEAK_DNS, Ids.LEAK_WEBRTC, Ids.LEAK_UDP),
 )
 
 class Scorer(private val rules: ScoringRules) {
     fun score(results: List<CheckResult>): Score {
-        val applicable = results.filter { it.status != Status.NOT_APPLICABLE }
+        val applicable = results.filter { it.status != Status.NOT_APPLICABLE && it.category != Category.VISIBILITY }
         val tested = applicable.filter { it.status != Status.NOT_TESTED }
 
-        val categories = Category.entries.map { c ->
+        val categories = Category.entries.filter { it != Category.VISIBILITY }.map { c ->
             val inCat = tested.filter { it.category == c }
             val weight = rules.weights.getValue(c)
             val total = inCat.sumOf { rules.severityWeight.getValue(it.severity) }

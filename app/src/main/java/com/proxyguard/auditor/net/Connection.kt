@@ -79,6 +79,7 @@ class ConnectionReader @Inject constructor(@ApplicationContext context: Context)
                     hasIpv6Default = lp.covers(v4 = false),
                     underlyingDns = ulp?.dnsServers?.text().orEmpty(),
                     underlyingAddresses = ulp?.linkAddresses?.map { it.address }?.text().orEmpty(),
+                    mtu = mtu(lp),
                 ),
                 active, real, privateDns,
             )
@@ -110,6 +111,11 @@ class ConnectionReader @Inject constructor(@ApplicationContext context: Context)
     private fun LinkProperties.covers(v4: Boolean): Boolean {
         val r = routes.filter { (it.destination.address is Inet4Address) == v4 && "unreachable" !in it.toString() && "throw" !in it.toString() }
         return r.any { it.isDefaultRoute } || r.filter { it.destination.prefixLength == 1 }.map { it.destination.address }.distinct().size == 2
+    }
+
+    private fun mtu(lp: LinkProperties): Int {
+        if (Build.VERSION.SDK_INT >= 29 && lp.mtu > 0) return lp.mtu
+        return try { lp.interfaceName?.let(NetworkInterface::getByName)?.mtu ?: 0 } catch (_: IOException) { 0 }
     }
 
     private fun tunnelInterfaceUp(): Boolean = try {

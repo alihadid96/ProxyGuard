@@ -45,8 +45,12 @@ object Reports {
 
     fun sorted(r: List<CheckResult>): List<CheckResult> {
         val order = listOf(Status.FAIL, Status.WARNING, Status.PASS, Status.NOT_TESTED, Status.NOT_APPLICABLE)
-        return r.filter { it.status != Status.NOT_APPLICABLE }.sortedWith(compareBy({ order.indexOf(it.status) }, { it.severity.ordinal }))
+        return r.filter { it.status != Status.NOT_APPLICABLE && it.category != Category.VISIBILITY }.sortedWith(compareBy({ order.indexOf(it.status) }, { it.severity.ordinal }))
     }
+
+    /** What websites can tell. Kept apart from the findings because it is not part of the score. */
+    fun visibility(r: List<CheckResult>): List<CheckResult> = r.filter { it.category == Category.VISIBILITY && it.status != Status.NOT_APPLICABLE }
+        .sortedBy { listOf(Status.WARNING, Status.PASS, Status.NOT_TESTED).indexOf(it.status) }
 
     fun toHtml(r: AuditReport, l: Lang): String {
         val ar = l == Lang.AR
@@ -76,6 +80,13 @@ object Reports {
                 append("</p><p>${esc(f.meaning)}</p>")
                 if (c.evidence.isNotEmpty()) append("<p dir=ltr><code>${c.evidence.joinToString("\n") { esc("${it.label}: ${it.value}") }}</code></p>")
                 if (f.fix.isNotEmpty() && c.status != Status.PASS) append("<p><b>${x("Fix", "الحل")}:</b> ${esc(f.fix).replace("\n", "<br>")}</p>")
+            }
+            val v = visibility(r.results)
+            if (v.isNotEmpty()) append("<h2>${x("What websites see, not scored", "ما تراه المواقع، خارج النتيجة")}</h2>")
+            v.forEach { c ->
+                val f = Texts.of(c, l)
+                append("<h3>${esc(f.title)}</h3><p>${esc(f.meaning)}</p>")
+                if (c.evidence.isNotEmpty()) append("<p dir=ltr><code>${c.evidence.joinToString("\n") { esc("${it.label}: ${it.value}") }}</code></p>")
             }
             append("<h2>${x("This phone, not scored", "هذا الهاتف، خارج النتيجة")}</h2>")
             r.phone.forEach { p -> Texts.phone(p, l).let { append("<h3>${esc(it.title)}</h3><p>${esc(it.meaning)}</p><p>${esc(it.fix)}</p>") } }

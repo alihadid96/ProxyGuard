@@ -40,7 +40,7 @@ class UnitTest {
     }
 
     @Test fun `every cap matches the specification`() =
-        assertEquals(mapOf(Cap.NO_ENCRYPTION to 40, Cap.CREDENTIALS_READABLE to 35, Cap.OPEN_PROXY to 30, Cap.TLS_INTERCEPTION to 20, Cap.REAL_IP_OR_DNS_LEAK to 50), ScoringRules.load().caps)
+        assertEquals(mapOf(Cap.NO_ENCRYPTION to 40, Cap.CREDENTIALS_READABLE to 35, Cap.OPEN_PROXY to 30, Cap.TLS_INTERCEPTION to 20, Cap.REAL_IP_OR_DNS_LEAK to 50, Cap.PPTP to 15), ScoringRules.load().caps)
 
     @Test fun `grade limits`() {
         val g = ScoringRules.load().grades
@@ -82,7 +82,7 @@ class UnitTest {
 
     private val report = listOf(
         CheckResult(Ids.LEAK_V6, Category.LEAKS, Status.FAIL, Severity.CRITICAL, "exposed", listOf(Evidence("IPv6 seen", "2001:db8:4f::77"), Evidence("x", "<script>alert(1)</script>")), setOf(Cap.REAL_IP_OR_DNS_LEAK)),
-        CheckResult(Ids.ENC_LINK, Category.ENCRYPTION, Status.NOT_TESTED, Severity.CRITICAL, "vpn_private"),
+        CheckResult(Ids.ENC_LINK, Category.ENCRYPTION, Status.NOT_TESTED, Severity.CRITICAL, "choose_type"),
         CheckResult(Ids.INT_TLS, Category.INTEGRITY, Status.PASS, Severity.CRITICAL, "genuine"),
     ).let { AuditReport(1_766_000_000_000, ConnectionKind.VPN, "Wi-Fi", it, listOf(PhoneIssue("user_ca", "x", false), PhoneIssue("always_on", "x", null)), scorer.score(it)) }
 
@@ -94,5 +94,20 @@ class UnitTest {
             assertFalse("<script>" in h); assertFalse("4f::77" in h); assertTrue("2001:db8:x" in h)
         }
         assertTrue("dir=\"rtl\"" in Reports.toHtml(report, Lang.AR)); assertFalse("4f::77" in Reports.toJson(Redactor.maskAddresses(report)))
+    }
+
+    @Test fun `what websites see never changes the score or the confidence`() {
+        val one = listOf(r(Category.LEAKS, Status.PASS))
+        assertEquals(scorer.score(one), scorer.score(one + r(Category.VISIBILITY, Status.WARNING) + r(Category.VISIBILITY, Status.NOT_TESTED)))
+    }
+
+    @Test fun `addresses are reversed the way DNS lists expect`() {
+        assertEquals("4.3.2.1", Ip.reversed(Ip.parse("1.2.3.4")!!))
+        assertEquals("1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.8.b.d.0.1.0.0.2", Ip.reversed(Ip.parse("2001:db8::1")!!))
+    }
+
+    @Test fun `masked reports hide host names and servers`() {
+        val m = Redactor.maskAddresses(CheckResult(Ids.VIS_HOSTNAME, Category.VISIBILITY, Status.WARNING, Severity.LOW, "server", listOf(Evidence("Host name", "static.24.113.0.203.example.net"), Evidence("Server", "vpn.example.net"))))
+        assertFalse(m.evidence.any { "113" in it.value || "vpn." in it.value })
     }
 }

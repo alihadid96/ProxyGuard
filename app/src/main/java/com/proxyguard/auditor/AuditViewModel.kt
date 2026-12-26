@@ -107,7 +107,7 @@ class AuditViewModel @Inject constructor(
             val began = System.currentTimeMillis()
             val platform = AndroidPlatform(context, at)
             val p = store.prefs.value
-            val options = AuditOptions(p.external, mayProbeProxy, p.endpoints)
+            val options = AuditOptions(p.external, mayProbeProxy, p.endpoints, if (at.snapshot.kind == ConnectionKind.VPN) p.server else null)
             val results = ArrayList<CheckResult>()
             Auditor().run(platform, options, baselines.forNetwork(at.baseNetwork)).collect { e ->
                 when (e) {

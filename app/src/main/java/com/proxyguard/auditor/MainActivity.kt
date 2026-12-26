@@ -101,7 +101,7 @@ private fun Root(vm: AuditViewModel) {
                 Screen.Home -> HomeScreen(vm, live, history, live.snapshot.kind == ConnectionKind.NONE && baseline?.first == live.baseNetwork && baseline != null, recording)
                 Screen.Review -> ReviewScreen(vm, live, prefs)
                 Screen.Running -> RunningScreen(vm, progress)
-                is Screen.Results -> ResultsScreen(vm, top.report, top.speed) { vm.notice.value = it }
+                is Screen.Results -> ResultsScreen(vm, top.report, top.speed, history.map { it.report }.firstOrNull { it.startedAt < top.report.startedAt && it.kind == top.report.kind }) { vm.notice.value = it }
                 is Screen.Detail -> DetailScreen(vm, top.result)
                 is Screen.Calculation -> CalculationScreen(vm, top.report)
                 Screen.History -> HistoryScreen(vm, history)

@@ -52,10 +52,10 @@ fun AppTheme(dark: Boolean, lang: Lang, content: @Composable () -> Unit) {
     val p = if (dark) Dark else Light
     val scheme = if (dark) darkColorScheme(
         primary = p.accent, onPrimary = p.onAccent, background = p.ground, onBackground = p.ink, surface = p.ground, onSurface = p.ink,
-        surfaceVariant = p.surface, onSurfaceVariant = p.muted, outline = p.muted, error = p.bad,
+        surfaceVariant = p.surface, onSurfaceVariant = p.muted, outline = p.muted, error = p.bad, surfaceContainerHigh = p.surface,
     ) else lightColorScheme(
         primary = p.accent, onPrimary = p.onAccent, background = p.ground, onBackground = p.ink, surface = p.ground, onSurface = p.ink,
-        surfaceVariant = p.surface, onSurfaceVariant = p.muted, outline = p.muted, error = p.bad,
+        surfaceVariant = p.surface, onSurfaceVariant = p.muted, outline = p.muted, error = p.bad, surfaceContainerHigh = p.surface,
     )
     val f = if (lang == Lang.AR) Arabic else Latin
     fun s(size: Int, line: Int, w: FontWeight = FontWeight.Normal) = TextStyle(fontFamily = f, fontSize = size.sp, lineHeight = line.sp, fontWeight = w)

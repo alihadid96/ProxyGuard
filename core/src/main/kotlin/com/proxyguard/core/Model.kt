@@ -1,14 +1,24 @@
 package com.proxyguard.core
 
-enum class Category { LEAKS, INTEGRITY, PRIVACY, ENCRYPTION, AUTHENTICATION, EXPOSURE }
+enum class Category { LEAKS, INTEGRITY, PRIVACY, ENCRYPTION, AUTHENTICATION, EXPOSURE,
+    /** What websites can tell about the connection. Shown, but never part of the score. */
+    VISIBILITY }
 enum class Status { PASS, WARNING, FAIL, NOT_TESTED, NOT_APPLICABLE }
 enum class Severity { CRITICAL, HIGH, MEDIUM, LOW }
-enum class Cap { NO_ENCRYPTION, CREDENTIALS_READABLE, OPEN_PROXY, TLS_INTERCEPTION, REAL_IP_OR_DNS_LEAK }
+enum class Cap { NO_ENCRYPTION, CREDENTIALS_READABLE, OPEN_PROXY, TLS_INTERCEPTION, REAL_IP_OR_DNS_LEAK, PPTP }
 enum class Grade { EXCELLENT, GOOD, WEAK, POOR, DANGEROUS }
 enum class Lang { EN, AR }
 
 /** What the phone is connected through. */
 enum class ConnectionKind { VPN, WIFI_PROXY, PROXY_SCRIPT, VPN_NOT_FOR_THIS_APP, NONE, OFFLINE }
+
+/** What the user says the VPN app uses. Chosen from a list, never read from a config. */
+enum class ServerType { WIREGUARD, OPENVPN, IKEV2, REALITY, TLS, HTTPS, QUIC, SHADOWSOCKS, VMESS, VLESS_PLAIN, SOCKS5, HTTP, L2TP, PPTP }
+
+/** Optional and without any login: enough to look at the server the way a stranger would. */
+data class ServerInfo(val type: ServerType, val host: String = "", val port: Int = 0) {
+    val hasAddress get() = host.isNotEmpty() && port in 1..65535
+}
 
 /** Everything the phone itself reports about the connection. Reading it sends no traffic. */
 data class Snapshot(
@@ -22,6 +32,7 @@ data class Snapshot(
     val underlyingAddresses: List<String> = emptyList(),
     val proxyHost: String? = null,
     val proxyPort: Int = 0,
+    val mtu: Int = 0,
 )
 
 /** One line of technical evidence. [label] is a short English technical term, never a secret. */
