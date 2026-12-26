@@ -104,7 +104,7 @@ private fun time(at: Long) = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, D
 private fun Fact(name: String, value: String) {
     Divide()
     Row(Modifier.fillMaxWidth().padding(vertical = 11.dp), Arrangement.spacedBy(16.dp)) {
-        Muted(name, Modifier.weight(1f)); Text(value, style = MaterialTheme.typography.titleSmall, textAlign = TextAlign.End)
+        Muted(name, Modifier.weight(0.42f)); Text(value, Modifier.weight(0.58f), style = MaterialTheme.typography.titleSmall, textAlign = TextAlign.End)
     }
 }
 
@@ -267,8 +267,8 @@ private fun ServerPanel(vm: AuditViewModel, s: ServerInfo?) {
         title = { Text(tr("Your connection type", "نوع اتصالك"), style = MaterialTheme.typography.titleLarge) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
-                ServerType.entries.forEach { t -> Choice(Texts.serverType(t, l), s?.type == t) { save(t, host, port); choosing = false } }
                 Choice(tr("I don't know", "لا أعرف"), s == null) { save(null, "", ""); choosing = false }
+                ServerType.entries.forEach { t -> Choice(Texts.serverType(t, l), s?.type == t) { save(t, host, port); choosing = false } }
             }
         },
         confirmButton = { TextButton({ choosing = false }) { Text(tr("Close", "إغلاق")) } },

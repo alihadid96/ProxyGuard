@@ -27,7 +27,7 @@ private val network = Check(Ids.VIS_NETWORK, V, Severity.MEDIUM, timeoutMs = 25_
     val e = arrayOf(
         "IP address" ev ip,
         "Country" ev country?.let { Locale.Builder().setRegion(it).build().getDisplayCountry(Locale.ENGLISH) + " ($it)" },
-        "City" ev p?.city, "Provider" ev o?.let { "${it.name} (AS${it.asn})" }, "Time zone there" ev p?.timeZone,
+        "City" ev p?.city, "Provider" ev o?.let { "${it.name.substringAfter(" - ")} (AS${it.asn})" }, "Time zone there" ev p?.timeZone,
     )
     when {
         o == null -> nt("no_answer", *e)
